@@ -1,0 +1,86 @@
+# Motiq Declarative Model Registry
+# Supports native Vulkan FP16 (ncnn) models as well as ONNX Runtime (DirectML / CUDA / TensorRT / CPU).
+
+schema_version = 1
+
+[[vfi_models]]
+id = "rife-v4.26"
+name = "RIFE v4.26 (Smooth Vulkan FP16 - Default)"
+family = "rife"
+recommended_for = ["anime", "game3d"]
+filename = "rife-4.26.onnx"
+ncnn_dir = "rife-v4.26-ncnn"
+supports_arbitrary_timestep = true
+supports_flow_scale = true
+padding_multiple = 64
+input_color_range = "zero_to_one"
+precision = "fp16"
+inputs = ["img0", "img1", "timestep"]
+output = "out"
+sha256 = "2f316891a1df9a79673fafc3bb79acf299143ad86a33ef51e43545daf23816d7"
+download_url = "https://huggingface.co/loginex/lanterna-studio-models/resolve/main/rife-4.26.onnx"
+notes = "Practical-RIFE 4.26 supporting both Vulkan FP16 (ncnn) and ONNX Runtime (DirectML / CPU). Cleanest flow and edges for 1080p/2K Anime and 3D Games."
+
+[[vfi_models]]
+id = "rife-v4.25-lite"
+name = "RIFE v4.25 Lite (Fast Vulkan FP16)"
+family = "rife"
+recommended_for = ["anime", "game3d"]
+filename = "rife-v4.25-lite-ncnn/flownet.bin"
+ncnn_dir = "rife-v4.25-lite-ncnn"
+supports_arbitrary_timestep = true
+supports_flow_scale = true
+padding_multiple = 64
+input_color_range = "zero_to_one"
+precision = "fp16"
+inputs = ["in0", "in1", "in2"]
+output = "out0"
+sha256 = ""
+download_url = "https://github.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan"
+notes = "Compact Practical-RIFE v4.25 Lite on native Vulkan FP16 for faster lower-detail drafts."
+
+[[vfi_models]]
+id = "rife-v4.6"
+name = "RIFE v4.6 (Classic Vulkan FP16)"
+family = "rife"
+recommended_for = ["anime", "game3d"]
+filename = "rife-v4.6-ncnn/flownet.bin"
+ncnn_dir = "rife-v4.6-ncnn"
+supports_arbitrary_timestep = true
+supports_flow_scale = true
+padding_multiple = 32
+input_color_range = "zero_to_one"
+precision = "fp16"
+inputs = ["in0", "in1", "in2"]
+output = "out0"
+sha256 = ""
+download_url = "https://github.com/nihui/rife-ncnn-vulkan"
+notes = "Classic RIFE v4.6 Vulkan FP16 model with sharp line preservation for 2D animation."
+
+[[sr_models]]
+id = "real-cugan-2x-conservative"
+name = "Real-CUGAN 2x Conservative (Anime - CPU-capped / CUDA)"
+family = "real-cugan"
+recommended_for = ["anime"]
+scale = 2
+filename = "up2x-latest-conservative.onnx"
+default_tile_size = 512
+tile_overlap = 24
+precision = "fp32"
+sha256 = "9b8a3f012147419f5fc85171d9576529d22cd16481ac7c10543976e0490767fc"
+download_url = "https://huggingface.co/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up2x-latest-conservative.onnx"
+notes = "Preserves hand-drawn anime line-art without over-sharpening (2x ONNX, uint8 output; uses CPU with capped threads on AMD/Intel DirectML systems)."
+
+[[sr_models]]
+id = "realesrgan-animevideo-v3-4x"
+name = "Real-ESRGAN AnimeVideo v3 4x (GPU DirectML / CUDA)"
+family = "realesrgan"
+recommended_for = ["anime", "game3d"]
+scale = 4
+filename = "RealESR-AnimeVideo-v3_x4.onnx"
+default_tile_size = 384
+tile_overlap = 16
+precision = "fp32"
+sha256 = "00ece3ac21c43ee31459216b5174b2cea0c5325044c5142aeb840f4890e175ff"
+download_url = "https://huggingface.co/tidus2102/Real-ESRGAN/resolve/main/RealESR-AnimeVideo-v3_x4.onnx"
+notes = "Compact SRVGGNetCompact 4x anime/game video upscaler (2.5 MB ONNX, float32 output; DirectML/CUDA GPU accelerated)."

@@ -1,0 +1,24 @@
+[package]
+name = "motiq-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "motiq"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+motiq-core.workspace = true
+motiq-gpu.workspace = true
+motiq-infer.workspace = true
+motiq-media.workspace = true
+motiq-pipeline.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

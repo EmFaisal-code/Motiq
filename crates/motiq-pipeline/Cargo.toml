@@ -1,0 +1,19 @@
+[package]
+name = "motiq-pipeline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+motiq-core.workspace = true
+motiq-gpu.workspace = true
+motiq-infer.workspace = true
+motiq-media.workspace = true
+motiq-vision.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

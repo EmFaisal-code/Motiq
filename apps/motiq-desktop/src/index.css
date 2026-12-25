@@ -1,0 +1,281 @@
+@import "tailwindcss";
+@import "@fontsource/instrument-sans/600.css";
+@import "@fontsource/instrument-sans/700.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #111418;
+  --bg-surface: #171a20;
+  --bg-elevated: #1e232b;
+  --bg-hover: #242a34;
+  --bg-active: #272e39;
+  --bg-viewport: #0d1014;
+
+  --border-subtle: #262d37;
+  --border-strong: #37414f;
+
+  --text-primary: #e4e8ee;
+  --text-secondary: #a6b0bf;
+  --text-muted: #8e9bad;
+
+  --accent-solid: #3b6f8c;
+  --accent-hover: #4680a1;
+  --accent-press: #315e78;
+  --accent-fg: #f4f8fb;
+  --accent-highlight: #6ba6c8;
+  --accent-subtle: #182630;
+
+  --status-ready: #56a881;
+  --status-ready-bg: #14261f;
+  --status-warning: #bfa05a;
+  --status-warning-bg: #241f15;
+  --status-error: #d16e76;
+  --status-error-bg: #2a191d;
+  --status-cut: #8cb0c7;
+
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.48);
+
+  --font-display: "Instrument Sans", "Segoe UI", sans-serif;
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f1f3f6;
+  --bg-surface: #fafbfc;
+  --bg-elevated: #e7ebf0;
+  --bg-hover: #dde3ea;
+  --bg-active: #d5dde6;
+  --bg-viewport: #111418;
+
+  --border-subtle: #cfd6df;
+  --border-strong: #aeb8c5;
+
+  --text-primary: #171c23;
+  --text-secondary: #434e5c;
+  --text-muted: #5a6675;
+
+  --accent-solid: #2e607c;
+  --accent-hover: #255068;
+  --accent-press: #1e4256;
+  --accent-fg: #f7fafc;
+  --accent-highlight: #2e607c;
+  --accent-subtle: #e5eef3;
+
+  --status-ready: #1c6e49;
+  --status-ready-bg: #e2f2ea;
+  --status-warning: #7a5c14;
+  --status-warning-bg: #f6efe0;
+  --status-error: #a6323c;
+  --status-error-bg: #fae9eb;
+  --status-cut: #2e607c;
+
+  --shadow-popover: 0 8px 24px rgba(17, 20, 24, 0.1);
+  --shadow-dialog: 0 16px 40px rgba(17, 20, 24, 0.16);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--border-subtle);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary,
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  [role="tab"]:not([data-disabled]),
+  [role="switch"]:not([data-disabled]) {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-highlight);
+    outline-offset: 2px;
+  }
+
+  /* Remove native up/down spinner arrows from all number inputs */
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Subtle themed scrollbars for long queues and logs */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-muted);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calibrated 1px frame-tick ruler motif */
+.frame-tick-ruler {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      var(--border-subtle) 0px,
+      var(--border-subtle) 1px,
+      transparent 1px,
+      transparent 12px
+    ),
+    repeating-linear-gradient(
+      to right,
+      var(--border-strong) 0px,
+      var(--border-strong) 1px,
+      transparent 1px,
+      transparent 60px
+    );
+  background-size:
+    100% 3px,
+    100% 6px;
+  background-position:
+    left bottom,
+    left bottom;
+  background-repeat: no-repeat;
+}
+
+/* Tactile modern controls */
+.btn-primary {
+  background-color: var(--accent-solid);
+  color: var(--accent-fg);
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+.btn-primary:active:not(:disabled) {
+  background-color: var(--accent-press);
+  transform: translateY(0.5px);
+}
+
+.btn-secondary {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+.btn-secondary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.btn-quiet {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.btn-quiet:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.queue-row {
+  transition: background-color 150ms ease;
+}
+.queue-row:hover:not([data-selected="true"]) {
+  background-color: var(--bg-hover);
+}
+
+.nav-item:hover:not([aria-current="page"]) {
+  background-color: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+}
+
+.motiq-select,
+.motiq-input {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.motiq-select:hover:not(:disabled),
+.motiq-input:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+.motiq-select:focus-visible,
+.motiq-input:focus-visible {
+  border-color: var(--accent-highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

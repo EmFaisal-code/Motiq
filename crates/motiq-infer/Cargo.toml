@@ -1,0 +1,24 @@
+[package]
+name = "motiq-infer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["directml", "cuda", "tensorrt"]
+directml = ["ort/directml"]
+cuda = ["ort/cuda"]
+tensorrt = ["ort/tensorrt", "ort/cuda"]
+webgpu = ["ort/webgpu"]
+
+[dependencies]
+libloading.workspace = true
+motiq-core.workspace = true
+ndarray.workspace = true
+ort.workspace = true
+rayon.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true

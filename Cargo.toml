@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/motiq-core",
+    "crates/motiq-media",
+    "crates/motiq-vision",
+    "crates/motiq-gpu",
+    "crates/motiq-infer",
+    "crates/motiq-pipeline",
+    "crates/motiq-cli",
+    "apps/motiq-desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT OR Apache-2.0"
+authors = ["Motiq Contributors"]
+repository = ""
+
+[workspace.dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+crossbeam-channel = "0.5.17"
+libloading = "0.8.9"
+ndarray = "0.17.2"
+num-rational = { version = "0.4.2", features = ["serde"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "tracing", "load-dynamic", "api-22"] }
+pollster = "0.4.0"
+rayon = "1.11.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sysinfo = "0.40.5"
+thiserror = "2.0.21"
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+wgpu = "31.0.1"
+
+motiq-core = { path = "crates/motiq-core" }
+motiq-media = { path = "crates/motiq-media" }
+motiq-vision = { path = "crates/motiq-vision" }
+motiq-gpu = { path = "crates/motiq-gpu" }
+motiq-infer = { path = "crates/motiq-infer" }
+motiq-pipeline = { path = "crates/motiq-pipeline" }
