@@ -110,19 +110,26 @@ export function ModelsHardwareView({
               className="btn-secondary flex h-9 items-center gap-2 rounded-[6px] px-3 text-[12px] font-medium"
             >
               <ArrowClockwise size={15} aria-hidden="true" />
-              <span>{hardwareLoading ? "Scanning..." : "Rescan Hardware"}</span>
+              <span>
+                {hardwareLoading
+                  ? tx("Scanning...", "Memindai...")
+                  : tx("Rescan Hardware", "Pindai Ulang Hardware")}
+              </span>
             </button>
           </div>
         </div>
 
         <section aria-labelledby="hw-heading" className="flex flex-col gap-4">
           <h2 id="hw-heading" className="font-display text-[15px] font-semibold">
-            Hardware & Codec Environment
+            {tx("Hardware & Codec Environment", "Lingkungan Hardware & Codec")}
           </h2>
 
           {hardwareLoading && !hardware && (
             <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
-              Scanning CPU, wgpu GPU adapters, ONNX Runtime, and FFmpeg encoders...
+              {tx(
+                "Scanning CPU, wgpu GPU adapters, ONNX Runtime, and FFmpeg encoders...",
+                "Memindai CPU, GPU adapter, ONNX Runtime, dan encoder FFmpeg..."
+              )}
             </p>
           )}
 
@@ -155,7 +162,7 @@ export function ModelsHardwareView({
                     className="text-[11px] font-semibold tracking-[0.04em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Recommended Backend
+                    {tx("Recommended Backend", "Backend Rekomendasi")}
                   </div>
                   <div className="mt-1 text-[13px] font-semibold" style={{ color: "var(--accent-highlight)" }}>
                     {hardware.ort.providers.find((p) => p.available && p.name !== "CPU")?.name ??
@@ -178,7 +185,7 @@ export function ModelsHardwareView({
                     className="text-[11px] font-semibold tracking-[0.04em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Recommended Pool RAM
+                    {tx("Recommended Pool RAM", "Rekomendasi RAM Pool")}
                   </div>
                   <div className="font-mono-tabular mt-1 text-[13px] font-semibold">
                     {hardware.recommendedRamPoolMb} MB
@@ -189,10 +196,10 @@ export function ModelsHardwareView({
                     className="text-[11px] font-semibold tracking-[0.04em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Detection Mode
+                    {tx("Detection Mode", "Mode Deteksi")}
                   </div>
                   <div className="mt-1 text-[13px] font-semibold" style={{ color: "var(--status-ready)" }}>
-                    Live Auto-Detect
+                    {tx("Live Auto-Detect", "Deteksi Otomatis")}
                   </div>
                 </div>
               </div>
@@ -210,26 +217,26 @@ export function ModelsHardwareView({
                     className="text-[12px] font-semibold tracking-[0.02em] uppercase"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    CPU & System Memory
+                    {tx("CPU & System Memory", "CPU & Memori Sistem")}
                   </h3>
                   <dl className="mt-2.5 flex flex-col gap-1.5 text-[13px]">
                     <div className="flex justify-between gap-3">
-                      <dt style={{ color: "var(--text-secondary)" }}>Processor</dt>
+                      <dt style={{ color: "var(--text-secondary)" }}>{tx("Processor", "Prosesor")}</dt>
                       <dd className="text-right font-medium">{hardware.cpuBrand}</dd>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <dt style={{ color: "var(--text-secondary)" }}>Logical Threads</dt>
+                      <dt style={{ color: "var(--text-secondary)" }}>{tx("Logical Threads", "Thread Logis")}</dt>
                       <dd className="font-mono-tabular">{hardware.logicalCores}</dd>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <dt style={{ color: "var(--text-secondary)" }}>RAM Total / Free</dt>
+                      <dt style={{ color: "var(--text-secondary)" }}>{tx("RAM Total / Free", "RAM Total / Kosong")}</dt>
                       <dd className="font-mono-tabular">
                         {hardware.totalRamGb.toFixed(2)} GB / {hardware.availableRamGb.toFixed(2)}{" "}
                         GB
                       </dd>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <dt style={{ color: "var(--text-secondary)" }}>Recommended Frame Pool</dt>
+                      <dt style={{ color: "var(--text-secondary)" }}>{tx("Recommended Frame Pool", "Rekomendasi Frame Pool")}</dt>
                       <dd className="font-mono-tabular">{hardware.recommendedRamPoolMb} MB</dd>
                     </div>
                   </dl>
@@ -325,7 +332,11 @@ export function ModelsHardwareView({
                             color: ep.available ? "var(--status-ready)" : "var(--text-muted)",
                           }}
                         >
-                          {ep.available ? "READY" : ep.compiled ? "UNAVAILABLE" : "DISABLED"}
+                          {ep.available
+                            ? tx("READY", "SIAP")
+                            : ep.compiled
+                              ? tx("UNAVAILABLE", "TIDAK TERSEDIA")
+                              : tx("DISABLED", "NONAKTIF")}
                         </span>
                       </div>
                     ))}
@@ -343,7 +354,7 @@ export function ModelsHardwareView({
                     className="text-[12px] font-semibold tracking-[0.02em] uppercase"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Recommended FFmpeg Codecs
+                    {tx("Recommended FFmpeg Codecs", "Rekomendasi Codec FFmpeg")}
                   </h3>
                   {hardware.ffmpeg ? (
                     <dl className="mt-2.5 flex flex-col gap-1.5 text-[13px]">
@@ -368,7 +379,7 @@ export function ModelsHardwareView({
                       </div>
                       <div className="mt-2 flex flex-col gap-1.5 border-t pt-2.5" style={{ borderColor: "var(--border-subtle)" }}>
                         <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                          Available HW & SW Encoders
+                          {tx("Available HW & SW Encoders", "Encoder HW & SW Tersedia")}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {[...hardware.ffmpeg.hw_encoders, ...hardware.ffmpeg.sw_encoders].map((enc) => (
@@ -406,10 +417,10 @@ export function ModelsHardwareView({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="models-heading" className="font-display text-[15px] font-semibold">
-              Model Registry (VFI & Super-Resolution)
+              {tx("Model Registry (VFI & Super-Resolution)", "Daftar Model AI (VFI & Super-Resolution)")}
             </h2>
             <span className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-              Source: models/models.toml
+              {tx("Source", "Sumber")}: models/models.toml
             </span>
           </div>
 
@@ -485,10 +496,10 @@ export function ModelsHardwareView({
                     }}
                   >
                     <th className="px-4 py-2.5 font-semibold">Model</th>
-                    <th className="px-3 py-2.5 font-semibold">Type</th>
-                    <th className="px-3 py-2.5 font-semibold">Best For</th>
+                    <th className="px-3 py-2.5 font-semibold">{tx("Type", "Tipe")}</th>
+                    <th className="px-3 py-2.5 font-semibold">{tx("Best For", "Cocok Untuk")}</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">{tx("Action", "Aksi")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
@@ -520,7 +531,9 @@ export function ModelsHardwareView({
                                 aria-hidden="true"
                                 style={{ color: "var(--status-ready)" }}
                               />
-                              <span style={{ color: "var(--status-ready)" }}>Installed</span>
+                              <span style={{ color: "var(--status-ready)" }}>
+                                {tx("Installed", "Terpasang")}
+                              </span>
                             </>
                           ) : (
                             <>
@@ -529,7 +542,9 @@ export function ModelsHardwareView({
                                 aria-hidden="true"
                                 style={{ color: "var(--text-muted)" }}
                               />
-                              <span style={{ color: "var(--text-muted)" }}>Missing file</span>
+                              <span style={{ color: "var(--text-muted)" }}>
+                                {tx("Missing file", "File belum ada")}
+                              </span>
                             </>
                           )}
                         </span>
@@ -544,7 +559,9 @@ export function ModelsHardwareView({
                           >
                             <Gauge size={14} aria-hidden="true" />
                             <span>
-                              {benchRunningId === model.id ? "Testing..." : "Benchmark 720p"}
+                              {benchRunningId === model.id
+                                ? tx("Testing...", "Menguji...")
+                                : "Benchmark 720p"}
                             </span>
                           </button>
                         ) : !model.installed &&
@@ -559,16 +576,18 @@ export function ModelsHardwareView({
                           >
                             <DownloadSimple size={14} aria-hidden="true" />
                             <span>
-                              {downloadingId === model.id ? "Downloading..." : "Download"}
+                              {downloadingId === model.id
+                                ? tx("Downloading...", "Mengunduh...")
+                                : tx("Download", "Unduh")}
                             </span>
                           </button>
                         ) : (
                           <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                             {model.installed
                               ? model.kind === "sr"
-                                ? "Ready in Size tab"
-                                : "Ready in Studio"
-                              : "Place in models/cache"}
+                                ? tx("Ready in Size tab", "Siap di tab Ukuran")
+                                : tx("Ready in Studio", "Siap di Studio")
+                              : tx("Place in models/cache", "Taruh di models/cache")}
                           </span>
                         )}
                       </td>

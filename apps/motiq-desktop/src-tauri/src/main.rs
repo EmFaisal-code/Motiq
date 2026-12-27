@@ -2017,13 +2017,13 @@ mod tests {
 
     #[test]
     fn semver_comparison_detects_newer_releases() {
-        assert!(!is_newer_version("1.3.0", "v1.3.0"));
-        assert!(!is_newer_version("1.3.0", "1.2.9"));
-        assert!(!is_newer_version("1.3.0", "v0.1.0"));
-        assert!(is_newer_version("1.3.0", "v1.3.1"));
-        assert!(is_newer_version("1.3.0", "1.4.0"));
-        assert!(is_newer_version("1.3.0", "v2.0.0"));
-        assert!(is_newer_version("1.3.0", "v1.3.1-beta.1"));
+        assert!(!is_newer_version("1.3.2", "v1.3.2"));
+        assert!(!is_newer_version("1.3.2", "1.3.1"));
+        assert!(!is_newer_version("1.3.2", "v0.1.0"));
+        assert!(is_newer_version("1.3.2", "v1.3.3"));
+        assert!(is_newer_version("1.3.2", "1.4.0"));
+        assert!(is_newer_version("1.3.2", "v2.0.0"));
+        assert!(is_newer_version("1.3.2", "v1.3.3-beta.1"));
     }
 
     #[test]
@@ -2045,9 +2045,9 @@ mod tests {
                 }
             ]
         }"#;
-        let parsed = parse_github_release_payload(sample, "1.3.0").expect("valid payload");
+        let parsed = parse_github_release_payload(sample, "1.3.2").expect("valid payload");
         assert!(parsed.update_available);
-        assert_eq!(parsed.current_version, "1.3.0");
+        assert_eq!(parsed.current_version, "1.3.2");
         assert_eq!(parsed.latest_version, "1.4.0");
         assert!(parsed.installer_url.as_deref().unwrap().ends_with("Setup.exe"));
         assert!(parsed.portable_url.as_deref().unwrap().ends_with(".zip"));

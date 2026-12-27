@@ -269,6 +269,60 @@
   border-color: var(--accent-highlight);
 }
 
+/* Custom dropdown chevron with generous right breathing room across every <select> */
+select,
+.motiq-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  padding-right: 34px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6L8 10L12 6' stroke='%23a6b0bf' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px 14px;
+}
+
+[data-theme="light"] select,
+[data-theme="light"] .motiq-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6L8 10L12 6' stroke='%23434e5c' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+select option {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+/* Unified segmented switcher grammar across every view */
+.motiq-segmented {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 3px;
+}
+.motiq-seg-btn {
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.motiq-seg-btn:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([data-state="active"]) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+.motiq-seg-btn[aria-pressed="true"],
+.motiq-seg-btn[aria-selected="true"],
+.motiq-seg-btn[data-state="active"] {
+  background-color: var(--bg-active);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.motiq-seg-btn:focus-visible {
+  outline-offset: -1px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

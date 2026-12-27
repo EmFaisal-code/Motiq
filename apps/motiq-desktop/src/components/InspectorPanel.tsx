@@ -320,30 +320,18 @@ export function InspectorPanel({
           </span>
 
           <Tabs.List
-            aria-label="Settings view mode"
-            className="inline-flex rounded-[6px] border p-0.5"
-            style={{
-              backgroundColor: "var(--bg-canvas)",
-              borderColor: "var(--border-subtle)",
-            }}
+            aria-label={tx("Settings view mode", "Mode tampilan pengaturan")}
+            className="motiq-segmented inline-flex gap-1"
           >
             <Tabs.Trigger
               value="basic"
-              className="rounded-[4px] px-3 py-1 text-[12px] font-medium transition-colors duration-150"
-              style={{
-                backgroundColor: mode === "basic" ? "var(--bg-active)" : "transparent",
-                color: mode === "basic" ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
+              className="motiq-seg-btn h-7 px-3 text-[12px]"
             >
               {tx("Basic", "Dasar")}
             </Tabs.Trigger>
             <Tabs.Trigger
               value="advanced"
-              className="rounded-[4px] px-3 py-1 text-[12px] font-medium transition-colors duration-150"
-              style={{
-                backgroundColor: mode === "advanced" ? "var(--bg-active)" : "transparent",
-                color: mode === "advanced" ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
+              className="motiq-seg-btn h-7 px-3 text-[12px]"
             >
               {tx("Advanced", "Lanjutan")}
             </Tabs.Trigger>
@@ -419,12 +407,8 @@ export function InspectorPanel({
 
               <div
                 role="group"
-                aria-label="Quality mode"
-                className="grid grid-cols-3 gap-1 rounded-[7px] border p-1"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                aria-label={tx("Quality mode", "Mode kualitas")}
+                className="motiq-segmented grid grid-cols-3 gap-1"
               >
                 {[
                   { level: 0, label: tx("Fast", "Cepat") },
@@ -438,12 +422,7 @@ export function InspectorPanel({
                       type="button"
                       onClick={() => onChangeQualityBalance(tier.level)}
                       aria-pressed={active}
-                      className="h-8 rounded-[5px] text-[12px] font-medium transition-colors duration-150"
-                      style={{
-                        backgroundColor: active ? "var(--bg-active)" : "transparent",
-                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                        boxShadow: active ? "inset 0 0 0 1px var(--border-strong)" : "none",
-                      }}
+                      className="motiq-seg-btn h-8 text-[12px]"
                     >
                       {tier.label}
                     </button>
@@ -491,12 +470,8 @@ export function InspectorPanel({
 
               <div
                 role="group"
-                aria-label="Processing pace"
-                className="grid grid-cols-2 gap-1 rounded-[7px] border p-1"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                aria-label={tx("Processing pace", "Kecepatan proses")}
+                className="motiq-segmented grid grid-cols-2 gap-1"
               >
                 {[
                   { value: false, label: tx("Relaxed", "Santai") },
@@ -509,12 +484,7 @@ export function InspectorPanel({
                       type="button"
                       onClick={() => onChangeGpuCpuOverlap(opt.value)}
                       aria-pressed={active}
-                      className="h-8 rounded-[5px] text-[12px] font-medium transition-colors duration-150"
-                      style={{
-                        backgroundColor: active ? "var(--bg-active)" : "transparent",
-                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                        boxShadow: active ? "inset 0 0 0 1px var(--border-strong)" : "none",
-                      }}
+                      className="motiq-seg-btn h-8 text-[12px]"
                     >
                       {opt.label}
                     </button>
@@ -523,8 +493,14 @@ export function InspectorPanel({
               </div>
               <p className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                 {gpuCpuOverlap
-                  ? "Overlaps GPU flow + CPU warp (1-pair prefetch, faster)."
-                  : "Runs GPU then CPU in turns (cooler, gentler for multitasking)."}
+                  ? tx(
+                      "Overlaps GPU flow + CPU warp (1-pair prefetch, faster).",
+                      "Menjalankan GPU flow + CPU warp bersamaan (lebih cepat)."
+                    )
+                  : tx(
+                      "Runs GPU then CPU in turns (cooler, gentler for multitasking).",
+                      "Menjalankan GPU dan CPU bergantian (lebih dingin dan ringan saat multitasking)."
+                    )}
               </p>
             </div>
 
@@ -541,7 +517,9 @@ export function InspectorPanel({
                   className="font-mono-tabular text-[11px]"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  {sourceFpsDisplay ? `Source: ${sourceFpsDisplay}` : "Base: 30 fps"}
+                  {sourceFpsDisplay
+                    ? `${tx("Source", "Sumber")}: ${sourceFpsDisplay}`
+                    : `${tx("Base", "Dasar")}: 30 fps`}
                 </span>
               </div>
 
@@ -552,7 +530,7 @@ export function InspectorPanel({
                     className="mb-1 block text-[11px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Multiplier Preset
+                    {tx("Multiplier Preset", "Preset Kelipatan FPS")}
                   </label>
                   <select
                     id="basic-multiplier-select"
@@ -570,7 +548,9 @@ export function InspectorPanel({
                         {mult}x ({Math.round(effectiveBaseFps * mult)} fps)
                       </option>
                     ))}
-                    <option value="custom">Custom ({currentMultiplier}x)</option>
+                    <option value="custom">
+                      {tx("Custom", "Kustom")} ({currentMultiplier}x)
+                    </option>
                   </select>
                 </div>
 
@@ -581,7 +561,7 @@ export function InspectorPanel({
                       className="mb-1 block text-[11px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Multiplier (1x-16x)
+                      {tx("Multiplier (1x-16x)", "Kelipatan (1x-16x)")}
                     </label>
                     <input
                       id="basic-multiplier-input"
@@ -644,7 +624,7 @@ export function InspectorPanel({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Output & Tracks
+                {tx("Output & Tracks", "Output & Track")}
               </h2>
 
               <div className="flex items-center justify-between gap-3">
@@ -653,19 +633,14 @@ export function InspectorPanel({
                   className="text-[13px] font-medium"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  Container Format
+                  {tx("Container Format", "Format Container")}
                 </label>
                 <select
                   id="basic-container"
                   value={containerFormat}
                   disabled={outputImageSequence}
                   onChange={(e) => onChangeContainerFormat(e.target.value as ContainerFormat)}
-                  className="font-mono-tabular h-8 w-28 rounded-[6px] border px-2 text-[12px] uppercase"
-                  style={{
-                    backgroundColor: "var(--bg-canvas)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-primary)",
-                  }}
+                  className="motiq-select font-mono-tabular h-8 w-28 rounded-[6px] px-2 text-[12px] uppercase"
                 >
                   <option value="mp4">MP4</option>
                   <option value="mkv">MKV</option>
@@ -675,7 +650,7 @@ export function InspectorPanel({
 
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="basic-keep-audio" className="text-[13px]">
-                  Keep Audio
+                  {tx("Keep Audio", "Pertahankan Audio")}
                 </label>
                 <Switch
                   id="basic-keep-audio"
@@ -689,7 +664,7 @@ export function InspectorPanel({
 
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="basic-keep-subs" className="text-[13px]">
-                  Keep Subtitles & Fonts (MKV)
+                  {tx("Keep Subtitles & Fonts (MKV)", "Pertahankan Subtitle & Font (MKV)")}
                 </label>
                 <Switch
                   id="basic-keep-subs"
@@ -701,7 +676,7 @@ export function InspectorPanel({
 
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="basic-img-seq" className="text-[13px]">
-                  Export Image Sequence
+                  {tx("Export Image Sequence", "Ekspor Urutan Gambar")}
                 </label>
                 <Switch
                   id="basic-img-seq"
@@ -717,21 +692,16 @@ export function InspectorPanel({
                     className="text-[12px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Image Format
+                    {tx("Image Format", "Format Gambar")}
                   </label>
                   <select
                     id="basic-img-fmt"
                     value={imageFormat}
                     onChange={(e) => onChangeImageFormat(e.target.value as "png" | "jpg")}
-                    className="h-8 w-28 rounded-[6px] border px-2 text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="motiq-select h-8 w-36 rounded-[6px] px-2 text-[12px]"
                   >
                     <option value="png">PNG (Lossless)</option>
-                    <option value="jpg">JPG (Fast)</option>
+                    <option value="jpg">JPG ({tx("Fast", "Cepat")})</option>
                   </select>
                 </div>
               )}
@@ -743,18 +713,14 @@ export function InspectorPanel({
             {/* Clean 4-Section Sub-Navigation */}
             <div
               role="tablist"
-              aria-label="Advanced settings sections"
-              className="grid grid-cols-4 gap-1 rounded-[6px] border p-0.5"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-subtle)",
-              }}
+              aria-label={tx("Advanced settings sections", "Bagian pengaturan lanjutan")}
+              className="motiq-segmented grid grid-cols-4 gap-1"
             >
               {(
                 [
-                  { id: "motion", label: "Motion" },
-                  { id: "cuts", label: "Cuts" },
-                  { id: "size", label: "Size" },
+                  { id: "motion", label: tx("Motion", "Gerak") },
+                  { id: "cuts", label: tx("Cuts", "Potong") },
+                  { id: "size", label: tx("Size", "Ukuran") },
                   { id: "encode", label: "Encode" },
                 ] as Array<{ id: AdvancedSubTab; label: string }>
               ).map((tab) => {
@@ -766,11 +732,7 @@ export function InspectorPanel({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setAdvTab(tab.id)}
-                    className="h-7 rounded-[4px] text-[12px] font-medium transition-colors duration-150"
-                    style={{
-                      backgroundColor: active ? "var(--bg-active)" : "transparent",
-                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    }}
+                    className="motiq-seg-btn h-7 text-[12px]"
                   >
                     {tab.label}
                   </button>
@@ -786,7 +748,7 @@ export function InspectorPanel({
                     className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Motion & Backend
+                    {tx("Motion & Backend", "Gerak & Engine")}
                   </span>
                   <button
                     type="button"
@@ -805,18 +767,13 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Interpolation Model
+                      {tx("Interpolation Model", "Model Interpolasi")}
                     </label>
                     <select
                       id="adv-model"
                       value={modelId}
                       onChange={(e) => onChangeModelId(e.target.value)}
-                      className="h-9 w-full rounded-[6px] border px-2.5 text-[13px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[13px]"
                     >
                       {vfiModels.length > 0 ? (
                         vfiModels.map((m) => {
@@ -846,23 +803,26 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Optical Flow Scale
+                      {tx("Optical Flow Scale", "Skala Optical Flow")}
                     </label>
                     <select
                       id="adv-flow-scale"
                       value={String(flowScale)}
                       onChange={(e) => onChangeFlowScale(Number(e.target.value))}
-                      className="h-9 w-full rounded-[6px] border px-2.5 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[12px]"
                     >
-                      <option value="0">Auto (50% HD/2K, 100% SD - Recommended)</option>
-                      <option value="1">100% (1.0x - Full Flow Resolution)</option>
-                      <option value="0.5">50% (0.5x - Fast HD / 2K, Full-Res Warp)</option>
-                      <option value="0.25">25% (0.25x - Ultra Fast / 4K, Full-Res Warp)</option>
+                      <option value="0">
+                        {tx("Auto (50% HD/2K, 100% SD - Recommended)", "Otomatis (50% HD/2K, 100% SD - Disarankan)")}
+                      </option>
+                      <option value="1">
+                        {tx("100% (1.0x - Full Flow Resolution)", "100% (1.0x - Resolusi Flow Penuh)")}
+                      </option>
+                      <option value="0.5">
+                        {tx("50% (0.5x - Fast HD / 2K, Full-Res Warp)", "50% (0.5x - Cepat HD / 2K, Warp Penuh)")}
+                      </option>
+                      <option value="0.25">
+                        {tx("25% (0.25x - Ultra Fast / 4K, Full-Res Warp)", "25% (0.25x - Super Cepat / 4K, Warp Penuh)")}
+                      </option>
                     </select>
                   </div>
 
@@ -872,7 +832,7 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Duplicate Handling
+                      {tx("Duplicate Handling", "Penanganan Frame Duplikat")}
                     </label>
                     <select
                       id="adv-dedup"
@@ -889,24 +849,25 @@ export function InspectorPanel({
                         else
                           onChangeDedup({ anime_cadence: { threshold: 0.65, max_pass: 3 } });
                       }}
-                      className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="off">Off (Interpolate Every Frame)</option>
+                      <option value="off">{tx("Off (Interpolate Every Frame)", "Mati (Interpolasi Semua Frame)")}</option>
                       <option value="static_skip">
-                        Skip Static / Dropped Frames (3D Games & Default)
+                        {tx("Skip Static / Dropped Frames (3D Games & Default)", "Lewati Frame Statis / Drop (Game 3D & Default)")}
                       </option>
-                      <option value="single_threshold">Single Threshold (General AnyFPS)</option>
-                      <option value="anime_2s">Anime On Twos (2D Anime Only)</option>
-                      <option value="anime_2s3s">Anime On Twos & Threes (2D Anime Only)</option>
+                      <option value="single_threshold">
+                        {tx("Single Threshold (General AnyFPS)", "Ambang Tunggal (Umum AnyFPS)")}
+                      </option>
+                      <option value="anime_2s">{tx("Anime On Twos (2D Anime Only)", "Anime On-2s (Khusus Anime 2D)")}</option>
+                      <option value="anime_2s3s">
+                        {tx("Anime On Twos & Threes (2D Anime Only)", "Anime On-2s & 3s (Khusus Anime 2D)")}
+                      </option>
                     </select>
                     <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      Use Static Skip (0.15%) or Off for 3D games. Use Anime 2s/3s only for
-                      hand-drawn 2D anime.
+                      {tx(
+                        "Use Static Skip (0.15%) or Off for 3D games. Use Anime 2s/3s only for hand-drawn 2D anime.",
+                        "Gunakan Static Skip (0.15%) atau Mati untuk game 3D. Gunakan Anime 2s/3s hanya untuk anime 2D."
+                      )}
                     </p>
                   </div>
 
@@ -914,7 +875,7 @@ export function InspectorPanel({
                     <div>
                       <div className="mb-1 flex items-center justify-between text-[12px]">
                         <label htmlFor="adv-dedup-thresh" style={{ color: "var(--text-secondary)" }}>
-                          Duplicate Threshold (%)
+                          {tx("Duplicate Threshold (%)", "Ambang Duplikat (%)")}
                         </label>
                         <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
                           {dedupThreshold(dedup).toFixed(2)}%
@@ -939,18 +900,13 @@ export function InspectorPanel({
                         className="mb-1 block text-[12px] font-medium"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        Playback Speed
+                        {tx("Playback Speed", "Kecepatan Putar")}
                       </label>
                       <select
                         id="adv-slowmo"
                         value={String(slowMotionFactor)}
                         onChange={(e) => onChangeSlowMotionFactor(Number(e.target.value))}
-                        className="font-mono-tabular h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                        style={{
-                          backgroundColor: "var(--bg-canvas)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="motiq-select font-mono-tabular h-9 w-full rounded-[6px] px-2 text-[12px]"
                       >
                         <option value="1">1.0x (Normal)</option>
                         <option value="0.5">0.5x (2x Slow-Mo)</option>
@@ -964,7 +920,7 @@ export function InspectorPanel({
                         className="mb-1 block text-[12px] font-medium"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        Worker Threads
+                        {tx("Worker Threads", "Thread Worker")}
                       </label>
                       <input
                         id="adv-threads"
@@ -991,10 +947,13 @@ export function InspectorPanel({
                   <div className="flex items-center justify-between gap-3 pt-1">
                     <div>
                       <label htmlFor="adv-safe-fps" className="block text-[13px] font-medium">
-                        Safe FPS (NTSC Exact)
+                        {tx("Safe FPS (NTSC Exact)", "Safe FPS (Presisi NTSC)")}
                       </label>
                       <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        Keeps 24000/1001 -&gt; 60000/1001 to prevent audio drift.
+                        {tx(
+                          "Keeps 24000/1001 -> 60000/1001 to prevent audio drift.",
+                          "Menjaga rasio 24000/1001 -> 60000/1001 agar audio tetap sinkron."
+                        )}
                       </p>
                     </div>
                     <Switch
@@ -1007,10 +966,13 @@ export function InspectorPanel({
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <label htmlFor="adv-fp16" className="block text-[13px] font-medium">
-                        Half-Precision (FP16)
+                        {tx("Half-Precision (FP16)", "Presisi FP16")}
                       </label>
                       <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        Applies to Vulkan FP16 and NVIDIA TensorRT backends.
+                        {tx(
+                          "Applies to Vulkan FP16 and NVIDIA TensorRT backends.",
+                          "Berlaku untuk backend Vulkan FP16 dan NVIDIA TensorRT."
+                        )}
                       </p>
                     </div>
                     <Switch id="adv-fp16" checked={fp16} onCheckedChange={onChangeFp16} />
@@ -1019,10 +981,13 @@ export function InspectorPanel({
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <label htmlFor="adv-tta" className="block text-[13px] font-medium">
-                        Ensemble Mode (TTA Flip)
+                        {tx("Ensemble Mode (TTA Flip)", "Mode Ensemble (TTA Flip)")}
                       </label>
                       <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        Averages normal + mirrored pass for cleaner motion (2x slower).
+                        {tx(
+                          "Averages normal + mirrored pass for cleaner motion (2x slower).",
+                          "Merata-ratakan pass normal + cermin agar gerak lebih halus (2x lebih lama)."
+                        )}
                       </p>
                     </div>
                     <Switch
@@ -1039,7 +1004,9 @@ export function InspectorPanel({
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <div className="flex items-center justify-between text-[12px]">
-                    <span style={{ color: "var(--text-secondary)" }}>Detected GPU</span>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      {tx("Detected GPU", "GPU Terdeteksi")}
+                    </span>
                     <span
                       className="max-w-[200px] truncate font-medium"
                       style={{ color: "var(--text-primary)" }}
@@ -1055,25 +1022,20 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Inference Backend
+                      {tx("Inference Backend", "Backend Inferensi")}
                     </label>
                     <select
                       id="adv-provider"
                       value={provider}
                       onChange={(e) => onChangeProvider(e.target.value)}
-                      className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="auto">Auto (Best Available GPU)</option>
+                      <option value="auto">{tx("Auto (Best Available GPU)", "Otomatis (GPU Terbaik)")}</option>
                       <option value="vulkan">Vulkan FP16 (ncnn - AMD / Intel / NVIDIA)</option>
                       <option value="tensorrt">TensorRT FP16 (NVIDIA ONNX)</option>
                       <option value="cuda">CUDA (NVIDIA ONNX)</option>
                       <option value="directml">DirectML (Windows DX12 ONNX)</option>
-                      <option value="cpu">CPU Only</option>
+                      <option value="cpu">{tx("CPU Only", "Hanya CPU")}</option>
                     </select>
                   </div>
 
@@ -1087,8 +1049,10 @@ export function InspectorPanel({
                         GPU + CPU Overlap
                       </label>
                       <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        Prefetch next pair on GPU while CPU warps current pair. Turn off to stay
-                        cooler while multitasking.
+                        {tx(
+                          "Prefetch next pair on GPU while CPU warps current pair. Turn off to stay cooler while multitasking.",
+                          "Siapkan pasangan frame berikutnya di GPU saat CPU memproses warp. Matikan agar PC tetap dingin."
+                        )}
                       </p>
                     </div>
                     <Switch
@@ -1101,7 +1065,7 @@ export function InspectorPanel({
                   <div>
                     <div className="mb-1 flex items-center justify-between text-[12px]">
                       <label htmlFor="adv-ram" style={{ color: "var(--text-secondary)" }}>
-                        Frame Pool RAM Limit
+                        {tx("Frame Pool RAM Limit", "Batas RAM Frame Pool")}
                       </label>
                       <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
                         {ramBudgetMb} MB
@@ -1118,7 +1082,7 @@ export function InspectorPanel({
                     />
                     <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-mono-tabular" style={{ color: "var(--text-muted)" }}>
-                        Recommended: {recommendedRamPoolMb} MB
+                        {tx("Recommended", "Rekomendasi")}: {recommendedRamPoolMb} MB
                         {totalRamGb ? ` (${totalRamGb.toFixed(1)} GB RAM)` : ""}
                       </span>
                       {ramBudgetMb !== recommendedRamPoolMb && (
@@ -1128,7 +1092,7 @@ export function InspectorPanel({
                           className="text-[11px] font-medium underline underline-offset-2"
                           style={{ color: "var(--accent-highlight)" }}
                         >
-                          Use Recommended
+                          {tx("Use Recommended", "Pakai Rekomendasi")}
                         </button>
                       )}
                     </div>
@@ -1144,7 +1108,7 @@ export function InspectorPanel({
                     className="block text-[12px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    3D Game Static HUD Protection
+                    {tx("3D Game Static HUD Protection", "Proteksi HUD Statis Game 3D")}
                   </label>
                   <select
                     id="adv-hud-preset"
@@ -1181,17 +1145,12 @@ export function InspectorPanel({
                         });
                       }
                     }}
-                    className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                   >
-                    <option value="off">Off (Interpolate Full Frame)</option>
-                    <option value="top_right">Top-Right Minimap Zone</option>
-                    <option value="top_left">Top-Left Minimap Zone</option>
-                    <option value="bottom_bar">Bottom Action / Skill Bar</option>
+                    <option value="off">{tx("Off (Interpolate Full Frame)", "Mati (Interpolasi Penuh)")}</option>
+                    <option value="top_right">{tx("Top-Right Minimap Zone", "Zona Minimap Kanan Atas")}</option>
+                    <option value="top_left">{tx("Top-Left Minimap Zone", "Zona Minimap Kiri Atas")}</option>
+                    <option value="bottom_bar">{tx("Bottom Action / Skill Bar", "Bar Skill / Aksi Bawah")}</option>
                   </select>
                 </div>
               </div>
@@ -1205,7 +1164,7 @@ export function InspectorPanel({
                     className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Scene Detection
+                    {tx("Scene Detection", "Deteksi Potongan Scene")}
                   </span>
                   <button
                     type="button"
@@ -1220,10 +1179,13 @@ export function InspectorPanel({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <label htmlFor="adv-scd-enable" className="block text-[13px] font-medium">
-                      Scene Cut Detection
+                      {tx("Scene Cut Detection", "Deteksi Pergantian Scene")}
                     </label>
                     <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      Ignores bright VFX flashes and fast whips; prevents warping across hard cuts.
+                      {tx(
+                        "Ignores bright VFX flashes and fast whips; prevents warping across hard cuts.",
+                        "Mengabaikan kilatan efek terang; mencegah efek warp patah saat pindah scene."
+                      )}
                     </p>
                   </div>
                   <Switch
@@ -1243,10 +1205,13 @@ export function InspectorPanel({
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <label htmlFor="adv-scd-fixed" className="block text-[13px] font-medium">
-                          Fixed Threshold Mode
+                          {tx("Fixed Threshold Mode", "Mode Ambang Tetap")}
                         </label>
                         <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          Use a constant score cutoff instead of adaptive motion ratio.
+                          {tx(
+                            "Use a constant score cutoff instead of adaptive motion ratio.",
+                            "Gunakan batas skor tetap alih-alih rasio gerak adaptif."
+                          )}
                         </p>
                       </div>
                       <Switch
@@ -1265,7 +1230,7 @@ export function InspectorPanel({
                       <div>
                         <div className="mb-1 flex items-center justify-between text-[12px]">
                           <label htmlFor="adv-scd-sens" style={{ color: "var(--text-secondary)" }}>
-                            Cut Sensitivity (lower = stricter)
+                            {tx("Cut Sensitivity (lower = stricter)", "Sensitivitas Potong (lebih kecil = ketat)")}
                           </label>
                           <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
                             {sceneDetect.adaptive_threshold.toFixed(1)}
@@ -1288,7 +1253,7 @@ export function InspectorPanel({
                     <div>
                       <div className="mb-1 flex items-center justify-between text-[12px]">
                         <label htmlFor="adv-scd-max" style={{ color: "var(--text-secondary)" }}>
-                          Max Cut Threshold
+                          {tx("Max Cut Threshold", "Batas Maks Potongan")}
                         </label>
                         <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
                           {Math.round(sceneDetect.fixed_threshold)}
@@ -1313,7 +1278,7 @@ export function InspectorPanel({
                         className="mb-1 block text-[12px] font-medium"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        On Scene Cut
+                        {tx("On Scene Cut", "Saat Pindah Scene")}
                       </label>
                       <select
                         id="adv-scd-action"
@@ -1324,15 +1289,10 @@ export function InspectorPanel({
                             action: e.target.value as SceneCutAction,
                           })
                         }
-                        className="h-9 w-full rounded-[6px] border px-2.5 text-[12px]"
-                        style={{
-                          backgroundColor: "var(--bg-canvas)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[12px]"
                       >
-                        <option value="hold">Sharp Cut (Hold Source Frame)</option>
-                        <option value="blend">Cross-Fade Blend</option>
+                        <option value="hold">{tx("Sharp Cut (Hold Source Frame)", "Potong Tajam (Tahan Frame Asli)")}</option>
+                        <option value="blend">{tx("Cross-Fade Blend", "Transisi Cross-Fade")}</option>
                       </select>
                     </div>
                   </>
@@ -1348,7 +1308,7 @@ export function InspectorPanel({
                     className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Resolution & Upscale
+                    {tx("Resolution & Upscale", "Resolusi & Upscale")}
                   </span>
                   <button
                     type="button"
@@ -1366,7 +1326,7 @@ export function InspectorPanel({
                     className="mb-1 block text-[12px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Output Resolution
+                    {tx("Output Resolution", "Resolusi Output")}
                   </label>
                   <select
                     id="adv-res-preset"
@@ -1380,12 +1340,7 @@ export function InspectorPanel({
                         onChangeGeometry({ ...geometry, width: 1920, height: 1080 });
                       }
                     }}
-                    className="h-9 w-full rounded-[6px] border px-2.5 text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[12px]"
                   >
                     {RESOLUTION_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -1401,31 +1356,28 @@ export function InspectorPanel({
                     className="mb-1 block text-[12px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    AI Super-Resolution (Optional Upscale)
+                    {tx("AI Super-Resolution (Optional Upscale)", "AI Super-Resolution (Upscale Opsional)")}
                   </label>
                   <select
                     id="adv-sr-model"
                     value={srModelId ?? ""}
                     onChange={(e) => onChangeSrModelId(e.target.value || null)}
-                    className="h-9 w-full rounded-[6px] border px-2.5 text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[12px]"
                   >
-                    <option value="">Off (Keep Resolution)</option>
+                    <option value="">{tx("Off (Keep Resolution)", "Mati (Pertahankan Resolusi)")}</option>
                     {srModels.map((m) => (
                       <option key={m.id} value={m.id} disabled={!m.installed}>
                         {m.name}
                         {m.scale ? ` [${m.scale}x]` : ""}
-                        {m.installed ? "" : " (Not installed)"}
+                        {m.installed ? "" : tx(" (Not installed)", " (Belum terpasang)")}
                       </option>
                     ))}
                   </select>
                   <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                    Real-ESRGAN 4x uses DirectML/CUDA GPU. Real-CUGAN 2x runs CPU-capped threads
-                    on AMD/Intel so your cursor stays smooth.
+                    {tx(
+                      "Real-ESRGAN 4x uses DirectML/CUDA GPU. Real-CUGAN 2x runs CPU-capped threads on AMD/Intel so your cursor stays smooth.",
+                      "Real-ESRGAN 4x menggunakan GPU DirectML/CUDA. Real-CUGAN 2x membatasi thread CPU agar kursor tetap lancar."
+                    )}
                   </p>
                 </div>
 
@@ -1438,7 +1390,7 @@ export function InspectorPanel({
                           className="mb-1 block text-[11px] font-medium"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          Width (px)
+                          {tx("Width (px)", "Lebar (px)")}
                         </label>
                         <input
                           id="adv-out-w"
@@ -1453,12 +1405,7 @@ export function InspectorPanel({
                               width: Math.max(0, Math.min(7680, Number(e.target.value) || 0)),
                             })
                           }
-                          className="font-mono-tabular h-9 w-full rounded-[6px] border px-2.5 text-[13px]"
-                          style={{
-                            backgroundColor: "var(--bg-canvas)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--text-primary)",
-                          }}
+                          className="motiq-input font-mono-tabular h-9 w-full rounded-[6px] px-2.5 text-[13px]"
                         />
                       </div>
                       <div>
@@ -1467,7 +1414,7 @@ export function InspectorPanel({
                           className="mb-1 block text-[11px] font-medium"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          Height (px)
+                          {tx("Height (px)", "Tinggi (px)")}
                         </label>
                         <input
                           id="adv-out-h"
@@ -1482,19 +1429,14 @@ export function InspectorPanel({
                               height: Math.max(0, Math.min(4320, Number(e.target.value) || 0)),
                             })
                           }
-                          className="font-mono-tabular h-9 w-full rounded-[6px] border px-2.5 text-[13px]"
-                          style={{
-                            backgroundColor: "var(--bg-canvas)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--text-primary)",
-                          }}
+                          className="motiq-input font-mono-tabular h-9 w-full rounded-[6px] px-2.5 text-[13px]"
                         />
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
                       <label htmlFor="adv-pad-fit" className="text-[13px]">
-                        Pad to Fit Aspect Ratio
+                        {tx("Pad to Fit Aspect Ratio", "Tambah Padding Sesuai Rasio")}
                       </label>
                       <Switch
                         id="adv-pad-fit"
@@ -1515,7 +1457,7 @@ export function InspectorPanel({
                     className="text-[12px] font-semibold uppercase"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Symmetrical Crop (Black Bars)
+                    {tx("Symmetrical Crop (Black Bars)", "Potong Simetris (Black Bar)")}
                   </span>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
@@ -1524,7 +1466,7 @@ export function InspectorPanel({
                         className="mb-1 block text-[11px] font-medium"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        Left & Right (px)
+                        {tx("Left & Right (px)", "Kiri & Kanan (px)")}
                       </label>
                       <input
                         id="adv-crop-x"
@@ -1539,12 +1481,7 @@ export function InspectorPanel({
                             crop_x: Math.max(0, Math.min(2000, Number(e.target.value) || 0)),
                           })
                         }
-                        className="font-mono-tabular h-9 w-full rounded-[6px] border px-2.5 text-[13px]"
-                        style={{
-                          backgroundColor: "var(--bg-canvas)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="motiq-input font-mono-tabular h-9 w-full rounded-[6px] px-2.5 text-[13px]"
                       />
                     </div>
                     <div>
@@ -1553,7 +1490,7 @@ export function InspectorPanel({
                         className="mb-1 block text-[11px] font-medium"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        Top & Bottom (px)
+                        {tx("Top & Bottom (px)", "Atas & Bawah (px)")}
                       </label>
                       <input
                         id="adv-crop-y"
@@ -1568,12 +1505,7 @@ export function InspectorPanel({
                             crop_y: Math.max(0, Math.min(2000, Number(e.target.value) || 0)),
                           })
                         }
-                        className="font-mono-tabular h-9 w-full rounded-[6px] border px-2.5 text-[13px]"
-                        style={{
-                          backgroundColor: "var(--bg-canvas)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="motiq-input font-mono-tabular h-9 w-full rounded-[6px] px-2.5 text-[13px]"
                       />
                     </div>
                   </div>
@@ -1589,7 +1521,7 @@ export function InspectorPanel({
                     className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Encoder & Color
+                    {tx("Encoder & Color", "Encoder & Warna")}
                   </span>
                   <button
                     type="button"
@@ -1607,42 +1539,28 @@ export function InspectorPanel({
                     className="mb-1.5 block text-[12px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Rate Control
+                    {tx("Rate Control", "Kontrol Bitrate / Kualitas")}
                   </span>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div
+                    role="group"
+                    aria-label={tx("Rate control mode", "Mode kontrol bitrate")}
+                    className="motiq-segmented grid grid-cols-2 gap-1"
+                  >
                     <button
                       type="button"
                       aria-pressed={rateControl === "crf"}
                       onClick={() => onChangeRateControl("crf")}
-                      className="h-8 rounded-[6px] border text-[12px] font-medium"
-                      style={{
-                        backgroundColor:
-                          rateControl === "crf" ? "var(--bg-active)" : "var(--bg-canvas)",
-                        borderColor:
-                          rateControl === "crf"
-                            ? "var(--accent-highlight)"
-                            : "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-seg-btn h-8 text-[12px]"
                     >
-                      Quality (CRF / CQ)
+                      {tx("Quality (CRF / CQ)", "Kualitas (CRF / CQ)")}
                     </button>
                     <button
                       type="button"
                       aria-pressed={rateControl === "bitrate"}
                       onClick={() => onChangeRateControl("bitrate")}
-                      className="h-8 rounded-[6px] border text-[12px] font-medium"
-                      style={{
-                        backgroundColor:
-                          rateControl === "bitrate" ? "var(--bg-active)" : "var(--bg-canvas)",
-                        borderColor:
-                          rateControl === "bitrate"
-                            ? "var(--accent-highlight)"
-                            : "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-seg-btn h-8 text-[12px]"
                     >
-                      Target Bitrate
+                      {tx("Target Bitrate", "Target Bitrate")}
                     </button>
                   </div>
                 </div>
@@ -1651,7 +1569,7 @@ export function InspectorPanel({
                   <div>
                     <div className="mb-1 flex items-center justify-between text-[12px]">
                       <label htmlFor="adv-crf" style={{ color: "var(--text-secondary)" }}>
-                        Quality Value (lower = sharper)
+                        {tx("Quality Value (lower = sharper)", "Nilai Kualitas (lebih kecil = lebih tajam)")}
                       </label>
                       <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
                         {crf}
@@ -1688,12 +1606,7 @@ export function InspectorPanel({
                           Math.max(2, Math.min(300, Number(e.target.value) || 40))
                         )
                       }
-                      className="font-mono-tabular h-9 w-full rounded-[6px] border px-2.5 text-[13px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-input font-mono-tabular h-9 w-full rounded-[6px] px-2.5 text-[13px]"
                     />
                   </div>
                 )}
@@ -1713,18 +1626,13 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onChangeEncoderBackend(e.target.value as EncoderBackendChoice)
                       }
-                      className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="auto">Auto (Compatible x264 SDR / x265 HDR)</option>
+                      <option value="auto">{tx("Auto (Compatible x264 SDR / x265 HDR)", "Otomatis (x264 SDR / x265 HDR)")}</option>
                       <option value="amf">AMD AMF</option>
                       <option value="nvenc">NVIDIA NVENC</option>
                       <option value="qsv">Intel QSV</option>
-                      <option value="cpu">CPU Software</option>
+                      <option value="cpu">{tx("CPU Software", "CPU Software")}</option>
                     </select>
                   </div>
 
@@ -1734,20 +1642,15 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Video Codec
+                      {tx("Video Codec", "Codec Video")}
                     </label>
                     <select
                       id="adv-codec"
                       value={codecChoice}
                       onChange={(e) => onChangeCodecChoice(e.target.value as CodecChoice)}
-                      className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="auto">Auto (Match Bit Depth)</option>
+                      <option value="auto">{tx("Auto (Match Bit Depth)", "Otomatis (Ikuti Sumber)")}</option>
                       <option value="h264_8">H.264 (8-bit)</option>
                       <option value="hevc_8">H.265 / HEVC (8-bit)</option>
                       <option value="hevc_10">H.265 / HEVC (10-bit)</option>
@@ -1765,22 +1668,17 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Encode Speed
+                      {tx("Encode Speed", "Kecepatan Encode")}
                     </label>
                     <select
                       id="adv-speed-preset"
                       value={encodePreset}
                       onChange={(e) => onChangeEncodePreset(e.target.value as EncodeSpeedPreset)}
-                      className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="fast">Fast</option>
-                      <option value="balanced">Balanced</option>
-                      <option value="slow">Slow (Best Quality)</option>
+                      <option value="fast">{tx("Fast", "Cepat")}</option>
+                      <option value="balanced">{tx("Balanced", "Seimbang")}</option>
+                      <option value="slow">{tx("Slow (Best Quality)", "Lambat (Kualitas Terbaik)")}</option>
                     </select>
                   </div>
 
@@ -1790,7 +1688,7 @@ export function InspectorPanel({
                       className="mb-1 block text-[12px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Color Profile
+                      {tx("Color Profile", "Profil Warna")}
                     </label>
                     <select
                       id="adv-color-profile"
@@ -1798,14 +1696,9 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onChangeColorOverride(e.target.value as ColorProfileOverride)
                       }
-                      className="h-9 w-full rounded-[6px] border px-2 text-[12px]"
-                      style={{
-                        backgroundColor: "var(--bg-canvas)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-primary)",
-                      }}
+                      className="motiq-select h-9 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="auto">Auto (Match Source)</option>
+                      <option value="auto">{tx("Auto (Match Source)", "Otomatis (Ikuti Sumber)")}</option>
                       <option value="rec709">Rec.709 (SDR)</option>
                       <option value="hdr10_pq">HDR10 (PQ)</option>
                       <option value="hlg">HLG (Rec.2020)</option>
@@ -1819,32 +1712,30 @@ export function InspectorPanel({
                     className="mb-1 block text-[12px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Audio Track
+                    {tx("Audio Track", "Track Audio")}
                   </label>
                   <select
                     id="adv-audio-mode"
                     value={audioMode}
                     onChange={(e) => onChangeAudioMode(e.target.value as AudioMode)}
-                    className="h-9 w-full rounded-[6px] border px-2.5 text-[12px]"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[12px]"
                   >
-                    <option value="copy">Copy Original (Lossless)</option>
-                    <option value="encode_aac">Re-encode AAC (192 kbps)</option>
-                    <option value="mute">No Audio (Video Only)</option>
+                    <option value="copy">{tx("Copy Original (Lossless)", "Salin Asli (Lossless)")}</option>
+                    <option value="encode_aac">{tx("Re-encode AAC (192 kbps)", "Encode Ulang AAC (192 kbps)")}</option>
+                    <option value="mute">{tx("No Audio (Video Only)", "Tanpa Audio (Video Saja)")}</option>
                   </select>
                 </div>
 
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <div>
                     <label htmlFor="adv-alpha" className="block text-[13px] font-medium">
-                      Keep Alpha Channel
+                      {tx("Keep Alpha Channel", "Pertahankan Alpha Channel")}
                     </label>
                     <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      Available with ProRes or PNG Image Sequence.
+                      {tx(
+                        "Available with ProRes or PNG Image Sequence.",
+                        "Tersedia untuk ProRes atau Urutan Gambar PNG."
+                      )}
                     </p>
                   </div>
                   <Switch

@@ -406,7 +406,7 @@ export function VideoQueueStage({
                           }}
                         >
                           <Clock size={12} aria-hidden="true" />
-                          <span>Queued</span>
+                          <span>{tx("Queued", "Antri")}</span>
                         </span>
                       )}
 
@@ -419,7 +419,7 @@ export function VideoQueueStage({
                           }}
                         >
                           <SpinnerGap size={12} className="animate-spin" aria-hidden="true" />
-                          <span>Rendering {progressPct}%</span>
+                          <span>{tx("Rendering", "Merender")} {progressPct}%</span>
                         </span>
                       )}
 
@@ -432,7 +432,7 @@ export function VideoQueueStage({
                           }}
                         >
                           <CheckCircle size={12} weight="fill" aria-hidden="true" />
-                          <span>Completed</span>
+                          <span>{tx("Completed", "Selesai")}</span>
                         </span>
                       )}
 
@@ -445,7 +445,7 @@ export function VideoQueueStage({
                           }}
                         >
                           <Prohibit size={12} aria-hidden="true" />
-                          <span>Cancelled</span>
+                          <span>{tx("Cancelled", "Dibatalkan")}</span>
                         </span>
                       )}
 
@@ -458,7 +458,7 @@ export function VideoQueueStage({
                           }}
                         >
                           <WarningCircle size={12} weight="fill" aria-hidden="true" />
-                          <span>Failed</span>
+                          <span>{tx("Failed", "Gagal")}</span>
                         </span>
                       )}
 
@@ -471,7 +471,7 @@ export function VideoQueueStage({
                             color: "var(--accent-highlight)",
                           }}
                         >
-                          Custom
+                          {tx("Custom", "Kustom")}
                         </span>
                       )}
 
@@ -499,7 +499,7 @@ export function VideoQueueStage({
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {item.inspectLoading ? (
-                        <span>Reading stream metadata...</span>
+                        <span>{tx("Reading stream metadata...", "Membaca metadata video...")}</span>
                       ) : media ? (
                         <>
                           <span>
@@ -653,7 +653,7 @@ export function VideoQueueStage({
                         }}
                       >
                         <ArrowCounterClockwise size={13} aria-hidden="true" />
-                        <span>{hasSavedCheckpoint ? "Resume" : "Retry"}</span>
+                        <span>{hasSavedCheckpoint ? tx("Resume", "Lanjutkan") : tx("Retry", "Coba Lagi")}</span>
                       </button>
                     )}
 

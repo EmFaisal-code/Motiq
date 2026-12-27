@@ -1425,7 +1425,7 @@ export function ClipCutterView({
                     className="rounded-[4px] px-1 text-[10px] font-medium hover:underline"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Cancel
+                    {tx("Cancel", "Batal")}
                   </button>
                 </div>
               ) : (
@@ -1456,7 +1456,7 @@ export function ClipCutterView({
                       onClick={() => void switchPreviewQuality("quarter_window", true)}
                       className="btn-quiet h-8 rounded-[7px] px-2 text-[11px] font-medium"
                     >
-                      Re-center
+                      {tx("Re-center", "Pusatkan")}
                     </button>
                   )}
                 </div>
@@ -1466,18 +1466,17 @@ export function ClipCutterView({
             {isTauri && mpvAvailable && (
               <div
                 role="group"
-                aria-label="Player playback mode"
-                className="flex h-8 items-center rounded-[7px] border p-0.5"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                aria-label={tx("Player playback mode", "Mode pemutaran video")}
+                className="motiq-segmented grid grid-cols-2 gap-1"
               >
                 <button
                   type="button"
                   disabled={loadingMedia}
-                  aria-pressed={preferredPlayerMode === "gpu"}
-                  title="Direct GPU playback: opens instantly with hardware decode and zero disk cache"
+                  aria-pressed={mediaInfo ? mpvActive : preferredPlayerMode === "gpu"}
+                  title={tx(
+                    "Direct GPU playback: opens instantly with hardware decode and zero disk cache",
+                    "Pemutaran GPU langsung: terbuka instan dengan decode hardware tanpa cache disk"
+                  )}
                   onClick={() => {
                     window.localStorage.setItem("motiq-cutter-player-mode", "gpu");
                     setPreferredPlayerMode("gpu");
@@ -1491,25 +1490,18 @@ export function ClipCutterView({
                       });
                     }
                   }}
-                  className="h-full rounded-[5px] px-2.5 text-[11px] font-medium transition-colors"
-                  style={{
-                    backgroundColor:
-                      (mediaInfo ? mpvActive : preferredPlayerMode === "gpu")
-                        ? "var(--bg-active)"
-                        : "transparent",
-                    color:
-                      (mediaInfo ? mpvActive : preferredPlayerMode === "gpu")
-                        ? "var(--text-primary)"
-                        : "var(--text-muted)",
-                  }}
+                  className="motiq-seg-btn h-[24px] px-2.5 text-[11px]"
                 >
                   GPU
                 </button>
                 <button
                   type="button"
                   disabled={loadingMedia}
-                  aria-pressed={preferredPlayerMode === "cache"}
-                  title="Cached playback: supports proxy quality & Green Bar disk cache (auto-deletes after 2 days unused)"
+                  aria-pressed={mediaInfo ? !mpvActive : preferredPlayerMode === "cache"}
+                  title={tx(
+                    "Cached playback: supports proxy quality & Green Bar disk cache (auto-deletes after 2 days unused)",
+                    "Pemutaran Cache: mendukung kualitas proxy & Green Bar cache disk (terhapus otomatis setelah 2 hari tidak dipakai)"
+                  )}
                   onClick={() => {
                     window.localStorage.setItem("motiq-cutter-player-mode", "cache");
                     setPreferredPlayerMode("cache");
@@ -1523,17 +1515,7 @@ export function ClipCutterView({
                       });
                     }
                   }}
-                  className="h-full rounded-[5px] px-2.5 text-[11px] font-medium transition-colors"
-                  style={{
-                    backgroundColor:
-                      (mediaInfo ? !mpvActive : preferredPlayerMode === "cache")
-                        ? "var(--bg-active)"
-                        : "transparent",
-                    color:
-                      (mediaInfo ? !mpvActive : preferredPlayerMode === "cache")
-                        ? "var(--text-primary)"
-                        : "var(--text-muted)",
-                  }}
+                  className="motiq-seg-btn h-[24px] px-2.5 text-[11px]"
                 >
                   Cache
                 </button>
@@ -1597,7 +1579,7 @@ export function ClipCutterView({
                 style={{ color: "var(--accent-highlight)" }}
               />
               <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
-                {prepProgress?.message ?? "Preparing video preview..."}
+                {prepProgress?.message ?? tx("Preparing video preview...", "Menyiapkan pratinjau video...")}
               </p>
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full"
@@ -1617,7 +1599,10 @@ export function ClipCutterView({
                 {prepProgress?.speed ? ` / ${prepProgress.speed}` : ""}
               </p>
               <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                Exports always cut from your original full-quality file.
+                {tx(
+                  "Exports always cut from your original full-quality file.",
+                  "Ekspor selalu memotong dari file asli berkualitas penuh."
+                )}
               </p>
               {isTauri && (
                 <button
@@ -1625,7 +1610,7 @@ export function ClipCutterView({
                   onClick={() => void cancelCutterPrepare()}
                   className="btn-secondary mt-1 h-8 rounded-[6px] px-3 text-[12px] font-medium"
                 >
-                  Cancel
+                  {tx("Cancel", "Batal")}
                 </button>
               )}
             </div>
@@ -1793,7 +1778,7 @@ export function ClipCutterView({
                 </span>
                 {mpvActive && mpvSeekingUi && (
                   <span className="text-[10px]" style={{ color: "var(--accent-highlight)" }}>
-                    Seeking...
+                    {tx("Seeking...", "Mencari frame...")}
                   </span>
                 )}
                 {(inPoint !== null || outPoint !== null) && (
@@ -1848,7 +1833,7 @@ export function ClipCutterView({
                         className="font-medium hover:underline"
                         style={{ color: "var(--accent-highlight)" }}
                       >
-                        {aeRunning ? "Pause" : "Resume"}
+                        {aeRunning ? tx("Pause", "Jeda") : tx("Resume", "Lanjut")}
                       </button>
                     )}
                   </span>
@@ -1871,8 +1856,8 @@ export function ClipCutterView({
                   {previewOffset > 0
                     ? `${formatTimecode(previewOffset)} -> ${formatTimecode(previewOffset + duration)}`
                     : formatTimecode(duration)}{" "}
-                  / Speed {playbackRate}x
-                  {isMuted ? " / Muted" : ""}
+                  / {tx("Speed", "Kecepatan")} {playbackRate}x
+                  {isMuted ? ` / ${tx("Muted", "Bisu")}` : ""}
                 </span>
               </span>
             </div>
@@ -1983,7 +1968,7 @@ export function ClipCutterView({
                 className="btn-secondary flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium"
               >
                 {isPlaying ? <Pause size={13} weight="fill" /> : <Play size={13} weight="fill" />}
-                <span>{isPlaying ? "Pause" : "Play"}</span>
+                <span>{isPlaying ? tx("Pause", "Jeda") : tx("Play", "Putar")}</span>
                 <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
                   W
                 </kbd>
@@ -1993,7 +1978,10 @@ export function ClipCutterView({
                 type="button"
                 disabled={!previewSrc && !aeActive && !mpvActive}
                 aria-pressed={isMuted}
-                title="Mute or unmute preview audio only (does not change exported clip audio)"
+                title={tx(
+                  "Mute or unmute preview audio only (does not change exported clip audio)",
+                  "Bisukan atau nyalakan audio preview saja (tidak mengubah audio hasil ekspor)"
+                )}
                 onClick={toggleMute}
                 className="btn-quiet flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium"
                 style={
@@ -2006,7 +1994,7 @@ export function ClipCutterView({
                 }
               >
                 {isMuted ? <SpeakerSlash size={13} /> : <SpeakerHigh size={13} />}
-                <span>{isMuted ? "Muted" : "Audio"}</span>
+                <span>{isMuted ? tx("Muted", "Bisu") : "Audio"}</span>
                 <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
                   C
                 </kbd>
@@ -2051,15 +2039,18 @@ export function ClipCutterView({
                 className="btn-primary flex h-8 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-semibold"
               >
                 <Scissors size={13} aria-hidden="true" />
-                <span>Save Cut</span>
+                <span>{tx("Save Cut", "Simpan Potongan")}</span>
                 <kbd className="font-mono-tabular rounded-[3px] border border-white/30 px-1 text-[10px]">
-                  Space
+                  {tx("Space", "Spasi")}
                 </kbd>
               </button>
             </div>
 
             <p className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-              A/D ±1f · Shift+A/D ±2s · S -0.5s · C/M mute · Z/X speed · R clear · Ctrl+Z undo · F export
+              {tx(
+                "A/D ±1f · Shift+A/D ±2s · S -0.5s · C/M mute · Z/X speed · R clear · Ctrl+Z undo · F export",
+                "A/D ±1f · Shift+A/D ±2d · S -0.5d · C/M bisu · Z/X kecepatan · R reset · Ctrl+Z undo · F ekspor"
+              )}
             </p>
           </div>
         </div>
@@ -2083,31 +2074,29 @@ export function ClipCutterView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Cut Encode Settings
+                {tx("Cut Encode Settings", "Pengaturan Ekspor Potongan")}
               </h2>
               <span
                 className="font-mono-tabular text-[10px]"
                 style={{ color: "var(--text-muted)" }}
               >
-                {encodeSettings.mode === "lossless_copy" ? "No re-encode" : "Frame-accurate"}
+                {encodeSettings.mode === "lossless_copy"
+                  ? tx("No re-encode", "Tanpa re-encode")
+                  : tx("Frame-accurate", "Akurat per frame")}
               </span>
             </div>
 
             <div
               role="group"
               aria-label="Cut encode preset"
-              className="grid grid-cols-4 gap-1 rounded-[6px] border p-0.5"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-subtle)",
-              }}
+              className="motiq-segmented grid grid-cols-4 gap-1"
             >
               {(
                 [
                   { id: "lossless_copy", label: "Lossless" },
-                  { id: "lightweight", label: "Light" },
-                  { id: "high_quality", label: "High" },
-                  { id: "custom", label: "Custom" },
+                  { id: "lightweight", label: tx("Light", "Ringan") },
+                  { id: "high_quality", label: tx("High", "Tinggi") },
+                  { id: "custom", label: tx("Custom", "Kustom") },
                 ] as Array<{ id: CutterEncodeMode; label: string }>
               ).map((opt) => {
                 const active = encodeSettings.mode === opt.id;
@@ -2117,11 +2106,7 @@ export function ClipCutterView({
                     type="button"
                     aria-pressed={active}
                     onClick={() => applyModePreset(opt.id)}
-                    className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-                    style={{
-                      backgroundColor: active ? "var(--bg-active)" : "transparent",
-                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    }}
+                    className="motiq-seg-btn h-7 text-[11px]"
                   >
                     {opt.label}
                   </button>
@@ -2132,10 +2117,13 @@ export function ClipCutterView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="cut-auto-export" className="block text-[12px] font-medium">
-                  Auto-Export on Space
+                  {tx("Auto-Export on Space", "Ekspor Otomatis saat Spasi")}
                 </label>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Immediately write each clip while you scrub for the next.
+                  {tx(
+                    "Immediately write each clip while you scrub for the next.",
+                    "Langsung menyimpan tiap klip saat kamu lanjut mencari klip berikutnya."
+                  )}
                 </p>
               </div>
               <Switch
@@ -2241,7 +2229,7 @@ export function ClipCutterView({
                       className="mb-1 block text-[11px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Output Resolution
+                      {tx("Output Resolution", "Resolusi Output")}
                     </label>
                     <select
                       id="cut-scale"
@@ -2255,7 +2243,9 @@ export function ClipCutterView({
                       className="motiq-select h-8 w-full rounded-[6px] px-2 text-[12px]"
                     >
                       <option value="0">
-                        {mediaInfo ? `Original (${mediaInfo.media.height}p)` : "Original"}
+                        {mediaInfo
+                          ? `${tx("Original", "Asli")} (${mediaInfo.media.height}p)`
+                          : tx("Original", "Asli")}
                       </option>
                       <option value="2160">2160p (4K)</option>
                       <option value="1440">1440p (2K)</option>
@@ -2272,7 +2262,7 @@ export function ClipCutterView({
                     className="mb-1 block text-[11px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Output FPS
+                    {tx("Output FPS", "FPS Output")}
                   </label>
                   <div className="flex items-center gap-2">
                     <select
@@ -2299,14 +2289,16 @@ export function ClipCutterView({
                       }}
                       className="motiq-select h-8 flex-1 rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="0">Original ({Number(fps.toFixed(3))} fps)</option>
+                      <option value="0">
+                        {tx("Original", "Asli")} ({Number(fps.toFixed(3))} fps)
+                      </option>
                       <option value="23.976">23.976 fps (NTSC Film)</option>
                       <option value="24">24 fps</option>
                       <option value="25">25 fps</option>
                       <option value="30">30 fps</option>
                       <option value="48">48 fps</option>
                       <option value="60">60 fps</option>
-                      <option value="custom">Custom FPS...</option>
+                      <option value="custom">{tx("Custom FPS...", "FPS Kustom...")}</option>
                     </select>
                     {(customFpsMode ||
                       !FPS_PRESETS.some((p) => Math.abs(p - encodeSettings.targetFps) < 0.005)) && (
@@ -2341,7 +2333,10 @@ export function ClipCutterView({
                 <div>
                   <div className="mb-1 flex items-center justify-between text-[11px]">
                     <label htmlFor="cut-crf" style={{ color: "var(--text-secondary)" }}>
-                      Quality (CRF / QP, lower = sharper)
+                      {tx(
+                        "Quality (CRF / QP, lower = sharper)",
+                        "Kualitas (CRF / QP, lebih kecil = lebih tajam)"
+                      )}
                     </label>
                     <span className="font-mono-tabular">{encodeSettings.crf}</span>
                   </div>
@@ -2366,7 +2361,7 @@ export function ClipCutterView({
                     className="text-[12px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Output Resolution
+                    {tx("Output Resolution", "Resolusi Output")}
                   </label>
                   <select
                     id="cut-scale-copy"
@@ -2387,7 +2382,9 @@ export function ClipCutterView({
                     className="motiq-select h-8 w-36 rounded-[6px] px-2 text-[12px]"
                   >
                     <option value="0">
-                      {mediaInfo ? `Original (${mediaInfo.media.height}p)` : "Original"}
+                      {mediaInfo
+                        ? `${tx("Original", "Asli")} (${mediaInfo.media.height}p)`
+                        : tx("Original", "Asli")}
                     </option>
                     <option value="2160">2160p (4K)</option>
                     <option value="1440">1440p (2K)</option>
@@ -2404,8 +2401,10 @@ export function ClipCutterView({
                     color: "var(--text-secondary)",
                   }}
                 >
-                  Stream copy keeps the original codec ({mediaInfo?.sourceExt.toUpperCase() ?? "SRC"}
-                  ), resolution, and FPS. Picking a resolution switches to High Quality automatically.
+                  {tx(
+                    `Stream copy keeps the original codec (${mediaInfo?.sourceExt.toUpperCase() ?? "SRC"}), resolution, and FPS. Picking a resolution switches to High Quality automatically.`,
+                    `Stream copy mempertahankan codec asli (${mediaInfo?.sourceExt.toUpperCase() ?? "SRC"}), resolusi, dan FPS. Memilih resolusi baru otomatis berpindah ke mode Kualitas Tinggi.`
+                  )}
                 </p>
               </div>
             )}
@@ -2427,9 +2426,9 @@ export function ClipCutterView({
                   }
                   className="motiq-select h-8 w-36 rounded-[6px] px-2 text-[12px]"
                 >
-                  <option value="copy">Copy Original</option>
+                  <option value="copy">{tx("Copy Original", "Salin Asli")}</option>
                   <option value="encode_aac">AAC 192k</option>
-                  <option value="mute">Mute</option>
+                  <option value="mute">{tx("Mute", "Bisu")}</option>
                 </select>
               </div>
 
@@ -2439,7 +2438,7 @@ export function ClipCutterView({
                   className="mb-1 block text-[11px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Output Folder (blank = next to source)
+                  {tx("Output Folder (blank = next to source)", "Folder Output (kosong = sebelah sumber)")}
                 </label>
                 <div className="flex gap-1.5">
                   <input
@@ -2447,7 +2446,7 @@ export function ClipCutterView({
                     type="text"
                     value={outputDir}
                     onChange={(e) => setOutputDir(e.target.value)}
-                    placeholder="Same folder as source video"
+                    placeholder={tx("Same folder as source video", "Folder sama dengan video sumber")}
                     className="motiq-input font-mono-tabular h-8 min-w-0 flex-1 rounded-[6px] px-2 text-[11px]"
                   />
                   {isTauri && (
@@ -2478,7 +2477,7 @@ export function ClipCutterView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Saved Clips ({segments.length})
+                {tx("Saved Clips", "Klip Tersimpan")} ({segments.length})
               </h2>
               {segments.length > 0 && (
                 <button
@@ -2491,7 +2490,7 @@ export function ClipCutterView({
                   className="text-[11px] underline underline-offset-2"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  Clear
+                  {tx("Clear", "Bersihkan")}
                 </button>
               )}
             </div>
@@ -2505,7 +2504,10 @@ export function ClipCutterView({
                   color: "var(--text-muted)",
                 }}
               >
-                No clips marked yet. Press Q (In), E (Out), then Space to save and keep scrubbing.
+                {tx(
+                  "No clips marked yet. Press Q (In), E (Out), then Space to save and keep scrubbing.",
+                  "Belum ada klip ditandai. Tekan Q (In), E (Out), lalu Spasi untuk menyimpan sambil lanjut mencari klip."
+                )}
               </p>
             ) : (
               <div
@@ -2723,10 +2725,13 @@ export function ClipCutterView({
               <Scan size={14} aria-hidden="true" />
               <span>
                 {segments.length > 0
-                  ? `Detect Frame (${segments.length} ${segments.length === 1 ? "Cut" : "Cuts"}, No Export)`
+                  ? tx(
+                      `Detect Frame (${segments.length} ${segments.length === 1 ? "Cut" : "Cuts"}, No Export)`,
+                      `Detect Frame (${segments.length} Potongan, Tanpa Ekspor)`
+                    )
                   : activeRangeLo !== null && activeRangeHi !== null
-                    ? "Detect Active In/Out Range"
-                    : "Open Video in Detect Frame"}
+                    ? tx("Detect Active In/Out Range", "Deteksi Rentang In/Out Aktif")
+                    : tx("Open Video in Detect Frame", "Buka Video di Detect Frame")}
               </span>
             </button>
           )}
@@ -2739,7 +2744,9 @@ export function ClipCutterView({
           >
             <Export size={14} aria-hidden="true" />
             <span>
-              {pendingCount > 0 ? `Export Pending (${pendingCount}) [F]` : "No Pending Clips"}
+              {pendingCount > 0
+                ? tx(`Export Pending (${pendingCount}) [F]`, `Ekspor Tertunda (${pendingCount}) [F]`)
+                : tx("No Pending Clips", "Tidak Ada Klip Tertunda")}
             </span>
           </button>
 
@@ -2750,7 +2757,12 @@ export function ClipCutterView({
               className="btn-secondary flex h-9 w-full items-center justify-center gap-2 rounded-[6px] px-3 text-[12px] font-medium"
             >
               <ArrowRight size={14} aria-hidden="true" />
-              <span>Send {savedPaths.length} Saved to Render Queue</span>
+              <span>
+                {tx(
+                  `Send ${savedPaths.length} Saved to Render Queue`,
+                  `Kirim ${savedPaths.length} Klip ke Render Studio`
+                )}
+              </span>
             </button>
           )}
         </div>

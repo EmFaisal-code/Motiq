@@ -1634,7 +1634,7 @@ export function DetectFrameView({
                   color: "var(--text-secondary)",
                 }}
               >
-                {batchItems.length} {batchItems.length === 1 ? "video" : "videos"}
+                {batchItems.length} {batchItems.length === 1 ? "video" : tx("videos", "video")}
               </span>
             )}
             {scanResult && (
@@ -1690,7 +1690,7 @@ export function DetectFrameView({
                   }
                 >
                   <Swap size={13} />
-                  <span>Prev [V]</span>
+                  <span>{tx("Prev [V]", "Sblm [V]")}</span>
                 </button>
 
                 <button
@@ -1699,7 +1699,7 @@ export function DetectFrameView({
                   onMouseDown={() => setCompareMode("next")}
                   onMouseUp={() => setCompareMode("none")}
                   onMouseLeave={() => setCompareMode("none")}
-                  title="Hold (or hold B key) to compare with next frame (N+1)"
+                  title={tx("Hold (or hold B key) to compare with next frame (N+1)", "Tahan (atau tahan tombol B) untuk membandingkan dengan frame berikutnya (N+1)")}
                   className="btn-quiet flex h-8 items-center gap-1 rounded-[7px] px-2 text-[11px] font-medium"
                   style={
                     compareMode === "next"
@@ -1708,7 +1708,7 @@ export function DetectFrameView({
                   }
                 >
                   <Swap size={13} />
-                  <span>Next [B]</span>
+                  <span>{tx("Next [B]", "Lanjut [B]")}</span>
                 </button>
               </>
             )}
@@ -1724,7 +1724,11 @@ export function DetectFrameView({
               ) : (
                 <FolderOpen size={14} aria-hidden="true" />
               )}
-              <span>{batchItems.length > 0 ? "Add Videos" : "Open Videos"}</span>
+              <span>
+                {batchItems.length > 0
+                  ? tx("Add Videos", "Tambah Video")
+                  : tx("Open Videos", "Buka Video")}
+              </span>
             </button>
           </div>
         </div>
@@ -1757,7 +1761,10 @@ export function DetectFrameView({
               <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
                 {batchScanLabel ??
                   scanProgress?.message ??
-                  "Analyzing camera motion, lighting & residual structure..."}
+                  tx(
+                    "Analyzing camera motion, lighting & residual structure...",
+                    "Menganalisis gerak kamera, cahaya & struktur frame..."
+                  )}
               </p>
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full"
@@ -1788,7 +1795,7 @@ export function DetectFrameView({
                 }}
                 className="btn-secondary mt-1 h-8 rounded-[6px] px-3 text-[12px] font-medium"
               >
-                Cancel Scan
+                {tx("Cancel Scan", "Batalkan Pemindaian")}
               </button>
             </div>
           ) : activeItem?.errorMessage ? (
@@ -1808,7 +1815,7 @@ export function DetectFrameView({
                 onClick={() => void runBatchScan([activeItem])}
                 className="btn-secondary h-7 rounded-[5px] px-2.5 text-[11px] font-medium"
               >
-                Retry Scan
+                {tx("Retry Scan", "Pindai Ulang")}
               </button>
             </div>
           ) : !scanResult ? (
@@ -1819,13 +1826,22 @@ export function DetectFrameView({
                 style={{ color: "#e4e8ee" }}
               >
                 {activeItem
-                  ? `Ready to scan ${activeItem.label}`
-                  : "Detect deadframes accurately across one or multiple videos"}
+                  ? tx(`Ready to scan ${activeItem.label}`, `Siap memindai ${activeItem.label}`)
+                  : tx(
+                      "Detect deadframes accurately across one or multiple videos",
+                      "Deteksi deadframe secara akurat untuk satu atau banyak video"
+                    )}
               </h2>
               <p className="mt-1.5 max-w-md text-[12px]" style={{ color: "var(--text-muted)" }}>
                 {activeItem
-                  ? "Click Scan Now to inspect every frame of this clip with bidirectional prev/next verification."
-                  : "Drop or open multiple videos here, or send marked cuts directly from Clip Cutter with zero export. Every frame is separated into Deadframe, Light Only, Camera Only, and Active motion."}
+                  ? tx(
+                      "Click Scan Now to inspect every frame of this clip with bidirectional prev/next verification.",
+                      "Klik Pindai Sekarang untuk memeriksa tiap frame klip ini dengan verifikasi dua arah."
+                    )
+                  : tx(
+                      "Drop or open multiple videos here, or send marked cuts directly from Clip Cutter with zero export. Every frame is separated into Deadframe, Light Only, Camera Only, and Active motion.",
+                      "Seret atau buka beberapa video di sini, atau kirim potongan langsung dari Clip Cutter tanpa ekspor. Setiap frame dipisahkan menjadi Deadframe, Cahaya Saja, Kamera Saja, dan Gerak Aktif."
+                    )}
               </p>
               {activeItem ? (
                 <button
@@ -1835,7 +1851,7 @@ export function DetectFrameView({
                   className="btn-primary mt-5 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
                 >
                   <Scan size={16} aria-hidden="true" />
-                  <span>Scan Clip Now</span>
+                  <span>{tx("Scan Clip Now", "Pindai Klip Sekarang")}</span>
                 </button>
               ) : (
                 <button
@@ -1845,7 +1861,7 @@ export function DetectFrameView({
                   className="btn-primary mt-5 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
                 >
                   <FolderOpen size={16} aria-hidden="true" />
-                  <span>Open Videos to Scan</span>
+                  <span>{tx("Open Videos to Scan", "Buka Video untuk Dipindai")}</span>
                 </button>
               )}
             </div>
@@ -1963,7 +1979,7 @@ export function DetectFrameView({
                   }}
                 >
                   <SpinnerGap size={12} className="animate-spin" />
-                  <span>Loading frame...</span>
+                  <span>{tx("Loading frame...", "Memuat frame...")}</span>
                 </div>
               )}
             </div>
@@ -2010,7 +2026,7 @@ export function DetectFrameView({
                   </span>
                 )}
                 <span>
-                  {stats.flagged} flagged / {scanResult?.totalFrames ?? 0} frames
+                  {stats.flagged} {tx("flagged", "ditandai")} / {scanResult?.totalFrames ?? 0} {tx("frames", "frame")}
                 </span>
               </span>
             </div>
@@ -2046,7 +2062,7 @@ export function DetectFrameView({
                 className="btn-secondary flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium"
               >
                 {isPlaying ? <Pause size={13} weight="fill" /> : <Play size={13} weight="fill" />}
-                <span>{isPlaying ? "Pause" : "Play"}</span>
+                <span>{isPlaying ? tx("Pause", "Jeda") : tx("Play", "Putar")}</span>
                 <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
                   W
                 </kbd>
@@ -2056,11 +2072,11 @@ export function DetectFrameView({
                 type="button"
                 disabled={!scanResult || flaggedIndices.length === 0}
                 onClick={() => jumpFlagged(-1)}
-                title="Jump to previous flagged deadframe (J)"
+                title={tx("Jump to previous flagged deadframe (J)", "Lompat ke deadframe sebelumnya (J)")}
                 className="btn-quiet flex h-8 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium"
               >
                 <CaretLeft size={13} />
-                <span>Prev</span>
+                <span>{tx("Prev", "Sblm")}</span>
                 <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
                   J
                 </kbd>
@@ -2070,10 +2086,10 @@ export function DetectFrameView({
                 type="button"
                 disabled={!scanResult || flaggedIndices.length === 0}
                 onClick={() => jumpFlagged(1)}
-                title="Jump to next flagged deadframe (K)"
+                title={tx("Jump to next flagged deadframe (K)", "Lompat ke deadframe berikutnya (K)")}
                 className="btn-quiet flex h-8 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium"
               >
-                <span>Next</span>
+                <span>{tx("Next", "Lanjut")}</span>
                 <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
                   K
                 </kbd>
@@ -2100,7 +2116,9 @@ export function DetectFrameView({
                 }
               >
                 <span>
-                  {activeEval?.isMarkedDead ? "Restore to Active" : "Mark as Deadframe"}
+                  {activeEval?.isMarkedDead
+                    ? tx("Restore to Active", "Pulihkan ke Aktif")
+                    : tx("Mark as Deadframe", "Tandai Deadframe")}
                 </span>
                 <kbd className="font-mono-tabular rounded-[3px] border border-current/35 px-1 text-[10px]">
                   X
@@ -2109,7 +2127,10 @@ export function DetectFrameView({
             </div>
 
             <p className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-              A/D ±1f · J/K prev/next dead · X/Space toggle dead · V/B compare prev/next · O overlay · W play
+              {tx(
+                "A/D ±1f · J/K prev/next dead · X/Space toggle dead · V/B compare prev/next · O overlay · W play",
+                "A/D ±1f · J/K sblm/lanjut dead · X/Spasi tandai dead · V/B bandingkan · O overlay · W putar"
+              )}
             </p>
           </div>
         </div>
@@ -2133,7 +2154,7 @@ export function DetectFrameView({
                   className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Batch Queue ({batchItems.length})
+                  {tx("Batch Queue", "Antrean Batch")} ({batchItems.length})
                 </h2>
                 <div className="flex items-center gap-2">
                   {unscannedItems.length > 0 && (
@@ -2144,7 +2165,7 @@ export function DetectFrameView({
                       className="text-[11px] font-medium underline underline-offset-2"
                       style={{ color: "var(--accent-highlight)" }}
                     >
-                      Scan All ({unscannedItems.length})
+                      {tx("Scan All", "Pindai Semua")} ({unscannedItems.length})
                     </button>
                   )}
                   <button
@@ -2158,7 +2179,7 @@ export function DetectFrameView({
                     className="text-[11px] underline underline-offset-2"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    Clear
+                    {tx("Clear", "Bersihkan")}
                   </button>
                 </div>
               </div>
@@ -2204,12 +2225,16 @@ export function DetectFrameView({
                           style={{ color: "var(--text-muted)" }}
                         >
                           {item.status === "scanning" && (
-                            <span style={{ color: "var(--accent-highlight)" }}>Scanning...</span>
+                            <span style={{ color: "var(--accent-highlight)" }}>
+                              {tx("Scanning...", "Memindai...")}
+                            </span>
                           )}
                           {item.status === "exporting" && (
-                            <span style={{ color: "var(--accent-highlight)" }}>Exporting...</span>
+                            <span style={{ color: "var(--accent-highlight)" }}>
+                              {tx("Exporting...", "Mengekspor...")}
+                            </span>
                           )}
-                          {item.status === "queued" && <span>Queued</span>}
+                          {item.status === "queued" && <span>{tx("Queued", "Antri")}</span>}
                           {item.status === "error" && (
                             <span style={{ color: "var(--status-error)" }}>Error</span>
                           )}
@@ -2309,11 +2334,7 @@ export function DetectFrameView({
               <div
                 role="group"
                 aria-label="Content type profile"
-                className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                className="motiq-segmented grid grid-cols-2 gap-1"
               >
                 {(
                   [
@@ -2328,11 +2349,7 @@ export function DetectFrameView({
                       type="button"
                       aria-pressed={active}
                       onClick={() => selectContentProfile(opt.id)}
-                      className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-                      style={{
-                        backgroundColor: active ? "var(--bg-active)" : "transparent",
-                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                      }}
+                      className="motiq-seg-btn h-7 text-[11px]"
                     >
                       {opt.label}
                     </button>
@@ -2355,11 +2372,7 @@ export function DetectFrameView({
             <div
               role="group"
               aria-label="Detection sensitivity preset"
-              className="grid grid-cols-3 gap-1 rounded-[6px] border p-0.5"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-subtle)",
-              }}
+              className="motiq-segmented grid grid-cols-3 gap-1"
             >
               {(
                 [
@@ -2375,11 +2388,7 @@ export function DetectFrameView({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSensitivity(opt.id)}
-                    className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-                    style={{
-                      backgroundColor: active ? "var(--bg-active)" : "transparent",
-                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    }}
+                    className="motiq-seg-btn h-7 text-[11px]"
                   >
                     {opt.label}
                   </button>
@@ -2552,7 +2561,7 @@ export function DetectFrameView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Frame Inspector ({filteredList.length})
+                {tx("Frame Inspector", "Inspektor Frame")} ({filteredList.length})
               </h2>
               {stats.manual > 0 && activeItem && (
                 <button
@@ -2608,11 +2617,11 @@ export function DetectFrameView({
             >
               {!scanResult ? (
                 <p className="px-3 py-6 text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Scan a clip to inspect detected frames.
+                  {tx("Scan a clip to inspect detected frames.", "Pindai klip untuk memeriksa frame yang terdeteksi.")}
                 </p>
               ) : filteredList.length === 0 ? (
                 <p className="px-3 py-6 text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  No frames in this category.
+                  {tx("No frames in this category.", "Tidak ada frame pada kategori ini.")}
                 </p>
               ) : (
                 filteredList.slice(0, 400).map((item) => {
@@ -2679,7 +2688,7 @@ export function DetectFrameView({
                               : "var(--status-error)",
                           }}
                         >
-                          {item.isMarkedDead ? "Keep" : "Mark"}
+                          {item.isMarkedDead ? tx("Keep", "Jaga") : tx("Mark", "Tandai")}
                         </button>
                       )}
                     </div>
@@ -2706,38 +2715,31 @@ export function DetectFrameView({
           <div
             role="group"
             aria-label="Deadframe repair mode"
-            className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
-            style={{
-              backgroundColor: "var(--bg-canvas)",
-              borderColor: "var(--border-subtle)",
-            }}
+            className="motiq-segmented grid grid-cols-2 gap-1"
           >
             <button
               type="button"
               aria-pressed={repairMode === "interpolate"}
               onClick={() => setRepairMode("interpolate")}
-              className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-              style={{
-                backgroundColor: repairMode === "interpolate" ? "var(--bg-active)" : "transparent",
-                color:
-                  repairMode === "interpolate" ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
-              title="Replaces deadframes with AI-interpolated frames (keeps exact duration & audio sync)"
+              className="motiq-seg-btn h-7 text-[11px]"
+              title={tx(
+                "Replaces deadframes with AI-interpolated frames (keeps exact duration & audio sync)",
+                "Mengganti deadframe dengan frame interpolasi AI (durasi & sinkronisasi audio tetap sama)"
+              )}
             >
-              Smooth Replace (AI)
+              {tx("Smooth Replace (AI)", "Ganti Halus (AI)")}
             </button>
             <button
               type="button"
               aria-pressed={repairMode === "drop"}
               onClick={() => setRepairMode("drop")}
-              className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-              style={{
-                backgroundColor: repairMode === "drop" ? "var(--bg-active)" : "transparent",
-                color: repairMode === "drop" ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
-              title="Drops deadframes completely to output unique frames only (audio muted)"
+              className="motiq-seg-btn h-7 text-[11px]"
+              title={tx(
+                "Drops deadframes completely to output unique frames only (audio muted)",
+                "Menghapus deadframe sepenuhnya agar tersisa frame unik saja (audio dibisukan)"
+              )}
             >
-              Drop Deadframes
+              {tx("Drop Deadframes", "Hapus Deadframe")}
             </button>
           </div>
 
@@ -2759,7 +2761,9 @@ export function DetectFrameView({
               className="motiq-select h-8 min-w-0 rounded-[6px] px-2 text-[11px]"
             >
               <option value="0">
-                {scanResult ? `Res: Orig (${scanResult.height}p)` : "Res: Original"}
+                {scanResult
+                  ? `${tx("Res: Orig", "Res: Asli")} (${scanResult.height}p)`
+                  : tx("Res: Original", "Res: Asli")}
               </option>
               <option value="2160">2160p (4K)</option>
               <option value="1440">1440p (2K)</option>
@@ -2778,7 +2782,7 @@ export function DetectFrameView({
               disabled={exportCodec === "prores"}
               value={String(exportCrf)}
               onChange={(e) => setExportCrf(Number(e.target.value) || 16)}
-              className="motiq-select h-8 w-[74px] shrink-0 rounded-[6px] px-1.5 text-[11px]"
+              className="motiq-select h-8 w-[88px] shrink-0 rounded-[6px] px-2 text-[11px]"
             >
               <option value="14">CRF 14</option>
               <option value="16">CRF 16</option>
@@ -2792,9 +2796,9 @@ export function DetectFrameView({
               aria-label="Export output FPS"
               value={String(exportTargetFps)}
               onChange={(e) => setExportTargetFps(Number(e.target.value) || 0)}
-              className="motiq-select h-8 w-[84px] shrink-0 rounded-[6px] px-1.5 text-[11px]"
+              className="motiq-select h-8 w-[96px] shrink-0 rounded-[6px] px-2 text-[11px]"
             >
-              <option value="0">FPS: Orig</option>
+              <option value="0">{tx("FPS: Orig", "FPS: Asli")}</option>
               <option value="23.976">23.976 fps</option>
               <option value="24">24 fps</option>
               <option value="30">30 fps</option>
@@ -2808,11 +2812,11 @@ export function DetectFrameView({
               disabled={repairMode === "drop"}
               value={repairMode === "drop" ? "mute" : exportAudio}
               onChange={(e) => setExportAudio(e.target.value as AudioMode)}
-              className="motiq-select h-8 min-w-0 flex-1 rounded-[6px] px-1.5 text-[11px]"
+              className="motiq-select h-8 min-w-0 flex-1 rounded-[6px] px-2 text-[11px]"
             >
-              <option value="copy">Copy</option>
+              <option value="copy">{tx("Copy", "Salin")}</option>
               <option value="encode_aac">AAC 192k</option>
-              <option value="mute">Mute</option>
+              <option value="mute">{tx("Mute", "Bisu")}</option>
             </select>
             {isTauri && (
               <button
@@ -2874,7 +2878,7 @@ export function DetectFrameView({
                 style={{ color: "var(--text-muted)" }}
               >
                 {batchExportLabel ? `${batchExportLabel} · ` : ""}
-                {exportProgress?.message ?? "Preparing export..."}
+                {exportProgress?.message ?? tx("Preparing export...", "Menyiapkan ekspor...")}
               </p>
             </div>
           )}
@@ -2892,7 +2896,7 @@ export function DetectFrameView({
                 style={{ borderColor: "var(--status-error)", color: "var(--status-error)" }}
               >
                 <SpinnerGap size={14} className="animate-spin" />
-                <span>Cancel Export</span>
+                <span>{tx("Cancel Export", "Batalkan Ekspor")}</span>
               </button>
             ) : batchItems.length > 1 ? (
               <>
@@ -2905,18 +2909,18 @@ export function DetectFrameView({
                   <Export size={14} aria-hidden="true" />
                   <span>
                     {repairMode === "interpolate"
-                      ? `Repair All (${batchItems.length})`
-                      : `Drop All (${batchItems.length})`}
+                      ? tx(`Repair All (${batchItems.length})`, `Perbaiki Semua (${batchItems.length})`)
+                      : tx(`Drop All (${batchItems.length})`, `Hapus Semua (${batchItems.length})`)}
                   </span>
                 </button>
                 <button
                   type="button"
                   disabled={!scanResult || scanning || !isTauri}
                   onClick={() => void runExport("single")}
-                  title="Export only the currently selected video"
+                  title={tx("Export only the currently selected video", "Ekspor video yang sedang dipilih saja")}
                   className="btn-secondary flex h-9 items-center justify-center rounded-[6px] px-2.5 text-[11px] font-medium"
                 >
-                  This Clip
+                  {tx("This Clip", "Klip Ini")}
                 </button>
               </>
             ) : (
@@ -2929,8 +2933,8 @@ export function DetectFrameView({
                 <Export size={14} aria-hidden="true" />
                 <span>
                   {repairMode === "interpolate"
-                    ? `Repair ${stats.flagged} Deadframes`
-                    : `Drop ${stats.flagged} Deadframes`}
+                    ? tx(`Repair ${stats.flagged} Deadframes`, `Perbaiki ${stats.flagged} Deadframe`)
+                    : tx(`Drop ${stats.flagged} Deadframes`, `Hapus ${stats.flagged} Deadframe`)}
                 </span>
               </button>
             )}
@@ -2960,8 +2964,10 @@ export function DetectFrameView({
             >
               <CheckCircle size={13} weight="fill" aria-hidden="true" />
               <span>
-                Send {exportedPaths.length}{" "}
-                {exportedPaths.length === 1 ? "Repaired Video" : "Repaired Videos"} to Render Studio
+                {tx(
+                  `Send ${exportedPaths.length} ${exportedPaths.length === 1 ? "Repaired Video" : "Repaired Videos"} to Render Studio`,
+                  `Kirim ${exportedPaths.length} Video Hasil Perbaikan ke Render Studio`
+                )}
               </span>
               <ArrowRight size={12} aria-hidden="true" />
             </button>

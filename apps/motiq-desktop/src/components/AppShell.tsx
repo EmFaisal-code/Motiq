@@ -90,6 +90,9 @@ export function AppShell({
   const mobileCloseRef = useRef<HTMLButtonElement | null>(null);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const { lang, toggleLang, tx } = useI18n();
+  void hardware;
+  void appVersion;
+  void isTauri;
 
   useEffect(() => {
     if (!updateDialogOpen) return;
@@ -129,17 +132,6 @@ export function AppShell({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileNavOpen, onSetMobileNavOpen]);
-
-  const activeProviderLabel = (() => {
-    if (!isTauri) return tx("Browser Preview", "Pratinjau Browser");
-    if (!hardware) return tx("Scanning GPU...", "Memindai GPU...");
-    const ready = hardware.ort.providers.find((p) => p.available && p.name !== "CPU");
-    return ready ? `${ready.name} ${tx("Ready", "Siap")}` : tx("CPU Fallback", "Mode CPU");
-  })();
-
-  const readyGpuActive = Boolean(
-    isTauri && hardware?.ort.providers.some((p) => p.available && p.name !== "CPU")
-  );
 
   const renderNavGroups = (collapsed: boolean, onAfterSelect?: () => void) => {
     const groups: Array<"Studio" | "System"> = ["Studio", "System"];
@@ -344,25 +336,31 @@ export function AppShell({
                   <span className="truncate">Update v{updateInfo.latestVersion}</span>
                 </button>
               )}
-              <div className="flex items-center justify-between gap-2 px-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: readyGpuActive
-                        ? "var(--status-ready)"
-                        : "var(--status-warning)",
-                    }}
-                  />
-                  <span className="truncate">{activeProviderLabel}</span>
-                </div>
-                <span
-                  className="font-mono-tabular shrink-0 text-[11px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  v{appVersion}
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {tx("by", "oleh")}{" "}
+                  <strong className="font-medium" style={{ color: "var(--text-secondary)" }}>
+                    {CREATOR_NAME}
+                  </strong>
                 </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternalUrl(CREATOR_TIKTOK_URL)}
+                    aria-label={`TikTok ${CREATOR_NAME} (@em.n.ef)`}
+                    className="btn-quiet flex h-7 w-7 items-center justify-center rounded-[5px]"
+                  >
+                    <TiktokLogo size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternalUrl(CREATOR_DONATE_URL)}
+                    aria-label={tx(`Donate to ${CREATOR_NAME}`, `Donasi ke ${CREATOR_NAME}`)}
+                    className="btn-quiet flex h-7 w-7 items-center justify-center rounded-[5px]"
+                  >
+                    <Heart size={14} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           </nav>
@@ -442,37 +440,6 @@ export function AppShell({
               )}
             </button>
           )}
-
-          <div
-            className="flex items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12px]"
-            style={{
-              backgroundColor: "var(--bg-elevated)",
-              color: "var(--text-secondary)",
-              justifyContent: railCollapsed ? "center" : "space-between",
-            }}
-            title={`${activeProviderLabel} (v${appVersion})`}
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: readyGpuActive
-                    ? "var(--status-ready)"
-                    : "var(--status-warning)",
-                }}
-              />
-              {!railCollapsed && <span className="truncate">{activeProviderLabel}</span>}
-            </div>
-            {!railCollapsed && (
-              <span
-                className="font-mono-tabular shrink-0 text-[10px]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                v{appVersion}
-              </span>
-            )}
-          </div>
 
           <div className="flex items-center gap-1.5">
             <button

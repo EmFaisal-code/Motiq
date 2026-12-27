@@ -239,7 +239,7 @@ export function ConfigView({
               onClick={() => fileRef.current?.click()}
               className="btn-secondary flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
             >
-              <UploadSimple size={14} aria-hidden="true" />
+              <DownloadSimple size={14} aria-hidden="true" />
               <span>{tx("Import JSON", "Impor JSON")}</span>
             </button>
             <button
@@ -247,7 +247,7 @@ export function ConfigView({
               onClick={handleExport}
               className="btn-secondary flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
             >
-              <DownloadSimple size={14} aria-hidden="true" />
+              <UploadSimple size={14} aria-hidden="true" />
               <span>{tx("Export JSON", "Ekspor JSON")}</span>
             </button>
             <button
@@ -301,17 +301,17 @@ export function ConfigView({
         {/* Language Preference */}
         <section
           aria-labelledby="cfg-lang-heading"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-[8px] border p-4"
+          className="flex flex-col gap-3 rounded-[8px] border p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <div className="flex items-start gap-2.5">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
             <Globe
               size={18}
               aria-hidden="true"
               className="mt-0.5 shrink-0"
               style={{ color: "var(--text-secondary)" }}
             />
-            <div>
+            <div className="min-w-0">
               <h2 id="cfg-lang-heading" className="font-display text-[15px] font-semibold">
                 {tx("Interface Language", "Bahasa Aplikasi")}
               </h2>
@@ -327,18 +327,13 @@ export function ConfigView({
           <div
             role="group"
             aria-label={tx("Select language", "Pilih bahasa")}
-            className="grid grid-cols-2 gap-1 rounded-[7px] border p-1"
-            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-subtle)" }}
+            className="motiq-segmented grid shrink-0 grid-cols-2 gap-1"
           >
             <button
               type="button"
               onClick={() => setLang("en")}
               aria-pressed={lang === "en"}
-              className="h-8 rounded-[5px] px-3 text-[12px] font-medium transition-colors duration-150"
-              style={{
-                backgroundColor: lang === "en" ? "var(--bg-active)" : "transparent",
-                color: lang === "en" ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
+              className="motiq-seg-btn h-8 px-3.5 text-[12px]"
             >
               English
             </button>
@@ -346,11 +341,7 @@ export function ConfigView({
               type="button"
               onClick={() => setLang("id")}
               aria-pressed={lang === "id"}
-              className="h-8 rounded-[5px] px-3 text-[12px] font-medium transition-colors duration-150"
-              style={{
-                backgroundColor: lang === "id" ? "var(--bg-active)" : "transparent",
-                color: lang === "id" ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
+              className="motiq-seg-btn h-8 px-3.5 text-[12px]"
             >
               Bahasa Indonesia
             </button>

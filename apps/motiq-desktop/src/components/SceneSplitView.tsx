@@ -2026,7 +2026,7 @@ export function SceneSplitView({
                   }}
                   className="btn-quiet h-8 rounded-[6px] px-2 text-[11px] font-medium"
                 >
-                  All
+                  {tx("All", "Semua")}
                 </button>
                 <button
                   type="button"
@@ -2035,7 +2035,7 @@ export function SceneSplitView({
                   }}
                   className="btn-quiet h-8 rounded-[6px] px-2 text-[11px] font-medium"
                 >
-                  None
+                  {tx("None", "Kosong")}
                 </button>
                 <button
                   type="button"
@@ -2050,17 +2050,20 @@ export function SceneSplitView({
                   }}
                   className="btn-quiet h-8 rounded-[6px] px-2 text-[11px] font-medium"
                 >
-                  Invert
+                  {tx("Invert", "Balik")}
                 </button>
                 {canMergeSelected && (
                   <button
                     type="button"
                     onClick={mergeContiguousSelected}
                     className="btn-secondary flex h-8 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-medium"
-                    title="Merge adjacent selected scenes into continuous clips"
+                    title={tx(
+                      "Merge adjacent selected scenes into continuous clips",
+                      "Gabungkan scene terpilih yang bersebelahan menjadi satu klip"
+                    )}
                   >
                     <GitMerge size={13} aria-hidden="true" />
-                    <span>Merge Selected</span>
+                    <span>{tx("Merge Selected", "Gabung Terpilih")}</span>
                   </button>
                 )}
               </>
@@ -2073,7 +2076,7 @@ export function SceneSplitView({
               className="btn-secondary flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium"
             >
               <FolderOpen size={14} aria-hidden="true" />
-              <span>{scanResult ? "Switch Video" : "Open Video"}</span>
+              <span>{scanResult ? tx("Switch Video", "Ganti Video") : tx("Open Video", "Buka Video")}</span>
             </button>
           </div>
         </div>
@@ -2093,7 +2096,7 @@ export function SceneSplitView({
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
-                    {scanProgress?.message ?? "Streaming exact scenes..."}
+                    {scanProgress?.message ?? tx("Streaming exact scenes...", "Memindai scene secara langsung...")}
                   </span>
                   <span
                     className="font-mono-tabular shrink-0"
@@ -2128,14 +2131,14 @@ export function SceneSplitView({
                 title="Stop scanning now and keep all scenes already detected"
               >
                 <StopCircle size={13} aria-hidden="true" />
-                <span>Stop &amp; Keep ({computedScenes.length})</span>
+                <span>{tx("Stop & Keep", "Stop & Simpan")} ({computedScenes.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => void cancelSceneScan()}
                 className="btn-quiet h-7 rounded-[5px] px-2 text-[11px]"
               >
-                Cancel
+                {tx("Cancel", "Batal")}
               </button>
             </div>
           </div>
@@ -2168,7 +2171,7 @@ export function SceneSplitView({
                 style={{ color: "var(--accent-highlight)" }}
               />
               <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
-                {scanProgress?.message ?? "Detecting exact scene boundaries..."}
+                {scanProgress?.message ?? tx("Detecting exact scene boundaries...", "Mendeteksi batas scene secara akurat...")}
               </p>
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full"
@@ -2193,7 +2196,7 @@ export function SceneSplitView({
                 onClick={() => void cancelSceneScan()}
                 className="btn-secondary mt-1 h-8 rounded-[6px] px-3 text-[12px] font-medium"
               >
-                Cancel Scan
+                {tx("Cancel Scan", "Batalkan Pemindaian")}
               </button>
             </div>
           ) : scanError ? (
@@ -2215,12 +2218,16 @@ export function SceneSplitView({
                 className="font-display mt-3 text-[16px] font-semibold"
                 style={{ color: "var(--text-primary)" }}
               >
-                Auto-detect every scene and pick only the clips you want
+                {tx(
+                  "Auto-detect every scene and pick only the clips you want",
+                  "Deteksi otomatis setiap scene dan pilih klip yang kamu butuhkan"
+                )}
               </h2>
               <p className="mt-1.5 max-w-md text-[12px]" style={{ color: "var(--text-muted)" }}>
-                Exact Live streams frame-accurate scenes directly into the gallery as it scans, with
-                instant RAM thumbnails, zero missed clips, and zero extra or missing frames on
-                export. Set an optional Start/End range on the right to scan only a specific segment.
+                {tx(
+                  "Exact Live streams frame-accurate scenes directly into the gallery as it scans, with instant RAM thumbnails, zero missed clips, and zero extra or missing frames on export. Set an optional Start/End range on the right to scan only a specific segment.",
+                  "Mode Exact Live menampilkan scene secara langsung dengan presisi frame akurat, thumbnail RAM instan, tanpa klip terlewat, dan tanpa frame lebih/kurang saat ekspor. Atur rentang Awal/Akhir di sebelah kanan bila hanya ingin memindai bagian tertentu."
+                )}
               </p>
               <button
                 type="button"
@@ -2229,7 +2236,7 @@ export function SceneSplitView({
                 className="btn-primary mt-5 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
               >
                 <FolderOpen size={16} aria-hidden="true" />
-                <span>Open Video to Split Scenes</span>
+                <span>{tx("Open Video to Split Scenes", "Buka Video untuk Pisah Scene")}</span>
               </button>
             </div>
           ) : (
@@ -2339,7 +2346,7 @@ export function SceneSplitView({
                             color: "var(--accent-highlight)",
                           }}
                         >
-                          Trimmed
+                          {tx("Trimmed", "Dipotong")}
                         </span>
                       )}
 
@@ -2402,7 +2409,7 @@ export function SceneSplitView({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="font-mono-tabular text-[13px] font-semibold text-[#e4e8ee]">
-                    Scene #{String(activeScene.index).padStart(2, "0")} Preview
+                    {tx("Scene", "Scene")} #{String(activeScene.index).padStart(2, "0")} {tx("Preview", "Pratinjau")}
                   </span>
                   <span className="font-mono-tabular truncate text-[11px] text-[#9aa4b2]">
                     {formatTimecode(activeScene.startSec)} -&gt; {formatTimecode(activeScene.endSec)}{" "}
@@ -2416,7 +2423,7 @@ export function SceneSplitView({
                   className="btn-secondary flex h-7 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium"
                 >
                   <X size={13} aria-hidden="true" />
-                  <span>Close [Esc]</span>
+                  <span>{tx("Close [Esc]", "Tutup [Esc]")}</span>
                 </button>
               </div>
 
@@ -2436,7 +2443,10 @@ export function SceneSplitView({
                         style={{ color: "var(--accent-highlight)" }}
                       />
                       <span className="text-[12px] text-[#c7d0dc]">
-                        Preparing clip preview (cached for instant replay)...
+                        {tx(
+                          "Preparing clip preview (cached for instant replay)...",
+                          "Menyiapkan pratinjau klip (tersimpan di cache untuk putar ulang instan)..."
+                        )}
                       </span>
                     </div>
                   ) : previewError ? (
@@ -2517,7 +2527,7 @@ export function SceneSplitView({
                       ) : (
                         <Pause size={12} weight="fill" aria-hidden="true" />
                       )}
-                      <span>{previewPaused ? "Play [W]" : "Pause [W]"}</span>
+                      <span>{previewPaused ? tx("Play [W]", "Putar [W]") : tx("Pause [W]", "Jeda [W]")}</span>
                     </button>
                     <button
                       type="button"
@@ -2535,8 +2545,8 @@ export function SceneSplitView({
                     </button>
                     <button
                       type="button"
-                      aria-label={previewMuted ? "Unmute preview audio" : "Mute preview audio"}
-                      title={previewMuted ? "Muted (click to unmute)" : "Audio on (click to mute)"}
+                      aria-label={previewMuted ? tx("Unmute preview audio", "Nyalakan audio preview") : tx("Mute preview audio", "Bisukan audio preview")}
+                      title={previewMuted ? tx("Muted (click to unmute)", "Bisukan aktif (klik untuk nyalakan)") : tx("Audio on (click to mute)", "Audio aktif (klik untuk bisukan)")}
                       onClick={() => setPreviewMuted((m) => !m)}
                       className="btn-quiet flex h-7 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium"
                     >
@@ -2545,7 +2555,7 @@ export function SceneSplitView({
                       ) : (
                         <SpeakerHigh size={13} aria-hidden="true" />
                       )}
-                      <span>{previewMuted ? "Muted" : "Audio"}</span>
+                      <span>{previewMuted ? tx("Muted", "Bisu") : "Audio"}</span>
                     </button>
                   </div>
 
@@ -2559,9 +2569,9 @@ export function SceneSplitView({
                       }
                       onClick={trimActiveStartToCurrent}
                       className="btn-quiet h-7 rounded-[5px] px-2 text-[11px] font-medium"
-                      title="Trim this scene's start to the current preview frame ([)"
+                      title={tx("Trim this scene's start to the current preview frame ([)", "Potong awal scene ke frame ini ([)")}
                     >
-                      Set Start [[]
+                      {tx("Set Start [[]", "Awal [[]")}
                     </button>
                     <button
                       type="button"
@@ -2575,10 +2585,10 @@ export function SceneSplitView({
                         borderColor: "var(--accent-highlight)",
                         color: "var(--accent-highlight)",
                       }}
-                      title="Cut this scene into two separate clips at the current frame (S)"
+                      title={tx("Cut this scene into two separate clips at the current frame (S)", "Potong scene menjadi dua klip terpisah di frame ini (S)")}
                     >
                       <Scissors size={12} aria-hidden="true" />
-                      <span>Split Here [S]</span>
+                      <span>{tx("Split Here [S]", "Potong Di Sini [S]")}</span>
                     </button>
                     <button
                       type="button"
@@ -2588,9 +2598,9 @@ export function SceneSplitView({
                       }
                       onClick={trimActiveEndToCurrent}
                       className="btn-quiet h-7 rounded-[5px] px-2 text-[11px] font-medium"
-                      title="Trim this scene's end to the current preview frame (])"
+                      title={tx("Trim this scene's end to the current preview frame (])", "Potong akhir scene ke frame ini (])")}
                     >
-                      Set End []]
+                      {tx("Set End []]", "Akhir []]")}
                     </button>
                     <span className="font-mono-tabular ml-1 text-[11px] text-[#9aa4b2]">
                       {previewRelSec.toFixed(2)}s / {activeScene.durationSec.toFixed(2)}s
@@ -2611,7 +2621,7 @@ export function SceneSplitView({
             <div className="flex flex-nowrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="font-mono-tabular shrink-0 text-[12px] font-semibold">
-                  Scene #{String(activeScene.index).padStart(2, "0")} Boundary Check
+                  Scene #{String(activeScene.index).padStart(2, "0")} {tx("Boundary Check", "Cek Batas Frame")}
                 </span>
                 {refiningScout ? (
                   <span
@@ -2619,7 +2629,7 @@ export function SceneSplitView({
                     style={{ color: "var(--accent-highlight)" }}
                   >
                     <SpinnerGap size={11} className="animate-spin" />
-                    <span>Refining...</span>
+                    <span>{tx("Refining...", "Menyempurnakan...")}</span>
                   </span>
                 ) : (
                   <span
@@ -2653,10 +2663,10 @@ export function SceneSplitView({
                   type="button"
                   onClick={() => setPreviewOpen((v) => !v)}
                   className="btn-secondary flex h-7 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium"
-                  title="Play this exact scene clip to verify boundaries (W)"
+                  title={tx("Play this exact scene clip to verify boundaries (W)", "Putar klip scene ini untuk cek batas frame (W)")}
                 >
                   <Play size={11} weight="fill" aria-hidden="true" />
-                  <span>{previewOpen ? "Close [W]" : "Preview [W]"}</span>
+                  <span>{previewOpen ? tx("Close [W]", "Tutup [W]") : tx("Preview [W]", "Pratinjau [W]")}</span>
                 </button>
                 <button
                   type="button"
@@ -2665,7 +2675,7 @@ export function SceneSplitView({
                   className="btn-quiet flex h-7 items-center gap-1 rounded-[5px] px-2 text-[11px]"
                 >
                   <CaretLeft size={12} />
-                  <span>Prev [A]</span>
+                  <span>{tx("Prev [A]", "Sblm [A]")}</span>
                 </button>
                 <button
                   type="button"
@@ -2673,7 +2683,7 @@ export function SceneSplitView({
                   onClick={() => stepActiveScene(1)}
                   className="btn-quiet flex h-7 items-center gap-1 rounded-[5px] px-2 text-[11px]"
                 >
-                  <span>Next [D]</span>
+                  <span>{tx("Next [D]", "Lanjut [D]")}</span>
                   <CaretRight size={12} />
                 </button>
                 <button
@@ -2681,10 +2691,10 @@ export function SceneSplitView({
                   disabled={activeScenePos >= computedScenes.length - 1}
                   onClick={() => mergeSceneWithNext(activeScene)}
                   className="btn-quiet flex h-7 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium"
-                  title="Join this scene with the next scene into one continuous clip (M)"
+                  title={tx("Join this scene with the next scene into one continuous clip (M)", "Gabungkan scene ini dengan scene berikutnya (M)")}
                 >
                   <GitMerge size={12} aria-hidden="true" />
-                  <span>Merge Next [M]</span>
+                  <span>{tx("Merge Next [M]", "Gabung [M]")}</span>
                 </button>
                 <button
                   type="button"
@@ -2702,8 +2712,8 @@ export function SceneSplitView({
                 >
                   <span>
                     {selectedStarts.has(activeScene.defaultStartFrame)
-                      ? "Selected [Space]"
-                      : "Skipped [Space]"}
+                      ? tx("Selected [Space]", "Dipilih [Spasi]")
+                      : tx("Skipped [Space]", "Dilewati [Spasi]")}
                   </span>
                 </button>
               </div>
@@ -2753,7 +2763,9 @@ export function SceneSplitView({
                 </div>
 
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="text-[11px] font-medium">Start Frame (Inclusive)</div>
+                  <div className="text-[11px] font-medium">
+                    {tx("Start Frame (Inclusive)", "Frame Awal (Inklusif)")}
+                  </div>
                   <div
                     className="font-mono-tabular text-[11px]"
                     style={{ color: "var(--text-muted)" }}
@@ -2786,9 +2798,9 @@ export function SceneSplitView({
                       onMouseUp={() => setPeekStartPrev(false)}
                       onMouseLeave={() => setPeekStartPrev(false)}
                       className="btn-quiet h-6 rounded-[4px] px-2 text-[10px] font-medium"
-                      title="Hold to peek at the frame right before this scene (f-1)"
+                      title={tx("Hold to peek at the frame right before this scene (f-1)", "Tahan untuk mengintip 1 frame sebelum scene ini (f-1)")}
                     >
-                      Hold Peek -1f
+                      {tx("Hold Peek -1f", "Intip -1f")}
                     </button>
                   </div>
                 </div>
@@ -2837,7 +2849,9 @@ export function SceneSplitView({
                 </div>
 
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="text-[11px] font-medium">End Frame (Inclusive)</div>
+                  <div className="text-[11px] font-medium">
+                    {tx("End Frame (Inclusive)", "Frame Akhir (Inklusif)")}
+                  </div>
                   <div
                     className="font-mono-tabular text-[11px]"
                     style={{ color: "var(--text-muted)" }}
@@ -2870,9 +2884,9 @@ export function SceneSplitView({
                       onMouseUp={() => setPeekEndNext(false)}
                       onMouseLeave={() => setPeekEndNext(false)}
                       className="btn-quiet h-6 rounded-[4px] px-2 text-[10px] font-medium"
-                      title="Hold to peek at the frame right after this scene (f+1)"
+                      title={tx("Hold to peek at the frame right after this scene (f+1)", "Tahan untuk mengintip 1 frame sesudah scene ini (f+1)")}
                     >
-                      Hold Peek +1f
+                      {tx("Hold Peek +1f", "Intip +1f")}
                     </button>
                   </div>
                 </div>
@@ -2899,7 +2913,7 @@ export function SceneSplitView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Scan Mode &amp; Range
+                {tx("Scan Mode & Range", "Mode & Rentang Pindai")}
               </h2>
               {scanResult && !scanning && !exporting && (
                 <button
@@ -2908,7 +2922,7 @@ export function SceneSplitView({
                   className="text-[11px] font-medium underline underline-offset-2"
                   style={{ color: "var(--accent-highlight)" }}
                 >
-                  Rescan
+                  {tx("Rescan", "Pindai Ulang")}
                 </button>
               )}
             </div>
@@ -2916,11 +2930,7 @@ export function SceneSplitView({
             <div
               role="group"
               aria-label="Scene scan mode"
-              className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-subtle)",
-              }}
+              className="motiq-segmented grid grid-cols-2 gap-1"
             >
               {(
                 [
@@ -2936,11 +2946,7 @@ export function SceneSplitView({
                     aria-pressed={active}
                     disabled={scanning}
                     onClick={() => setScanMode(opt.id)}
-                    className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-                    style={{
-                      backgroundColor: active ? "var(--bg-active)" : "transparent",
-                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    }}
+                    className="motiq-seg-btn h-7 text-[11px]"
                   >
                     {opt.label}
                   </button>
@@ -2955,7 +2961,7 @@ export function SceneSplitView({
                   )
                 : tx(
                     "8-second keyframe overview; clicking or exporting refines full GOP frames.",
-                    "Ringkasan keyframe cepat (~8 detik); klik atau export akan menyempurnakan GOP penuh."
+                    "Ringkasan keyframe cepat (~8 detik); klik atau ekspor akan menyempurnakan GOP penuh."
                   )}
             </p>
 
@@ -2967,7 +2973,7 @@ export function SceneSplitView({
                   className="mb-1 block text-[10px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  From (MM:SS)
+                  {tx("From (MM:SS)", "Dari (MM:SS)")}
                 </label>
                 <input
                   id="scn-range-from"
@@ -2975,7 +2981,7 @@ export function SceneSplitView({
                   disabled={scanning}
                   value={rangeStartText}
                   onChange={(e) => setRangeStartText(e.target.value)}
-                  placeholder="00:00 (Start)"
+                  placeholder={tx("00:00 (Start)", "00:00 (Awal)")}
                   className="motiq-input font-mono-tabular h-7 w-full rounded-[5px] px-2 text-[11px]"
                 />
               </div>
@@ -2985,7 +2991,7 @@ export function SceneSplitView({
                   className="mb-1 block text-[10px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  To (MM:SS)
+                  {tx("To (MM:SS)", "Sampai (MM:SS)")}
                 </label>
                 <input
                   id="scn-range-to"
@@ -2993,7 +2999,7 @@ export function SceneSplitView({
                   disabled={scanning}
                   value={rangeEndText}
                   onChange={(e) => setRangeEndText(e.target.value)}
-                  placeholder="End of video"
+                  placeholder={tx("End of video", "Akhir video")}
                   className="motiq-input font-mono-tabular h-7 w-full rounded-[5px] px-2 text-[11px]"
                 />
               </div>
@@ -3021,11 +3027,7 @@ export function SceneSplitView({
               <div
                 role="group"
                 aria-label="Content type profile"
-                className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                className="motiq-segmented grid grid-cols-2 gap-1"
               >
                 {(
                   [
@@ -3050,11 +3052,7 @@ export function SceneSplitView({
                           // ignore storage errors
                         }
                       }}
-                      className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-                      style={{
-                        backgroundColor: active ? "var(--bg-active)" : "transparent",
-                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                      }}
+                      className="motiq-seg-btn h-7 text-[11px]"
                     >
                       {opt.label}
                     </button>
@@ -3077,11 +3075,7 @@ export function SceneSplitView({
             <div
               role="group"
               aria-label="Scene cut sensitivity"
-              className="grid grid-cols-3 gap-1 rounded-[6px] border p-0.5"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-subtle)",
-              }}
+              className="motiq-segmented grid grid-cols-3 gap-1"
             >
               {(
                 [
@@ -3102,11 +3096,7 @@ export function SceneSplitView({
                       setManualSplits(new Set());
                       setSensitivity(opt.id);
                     }}
-                    className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
-                    style={{
-                      backgroundColor: active ? "var(--bg-active)" : "transparent",
-                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    }}
+                    className="motiq-seg-btn h-7 text-[11px]"
                   >
                     {opt.label}
                   </button>
@@ -3133,8 +3123,8 @@ export function SceneSplitView({
                 }}
                 className="motiq-select h-8 w-36 rounded-[6px] px-2 text-[12px]"
               >
-                <option value="0.15">0.15s · Fast</option>
-                <option value="0.25">0.25s · Default</option>
+                  <option value="0.15">0.15s · {tx("Fast", "Cepat")}</option>
+                  <option value="0.25">0.25s · {tx("Default", "Bawaan")}</option>
                 <option value="0.5">0.50s</option>
                 <option value="1.0">1.00s</option>
                 <option value="2.0">2.00s</option>
@@ -3144,10 +3134,13 @@ export function SceneSplitView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="scn-ignore-flash" className="block text-[12px] font-medium">
-                  Ignore Flashes &amp; Impact Strobes
+                  {tx("Ignore Flashes & Impact Strobes", "Abaikan Flash & Strobe Impact")}
                 </label>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Bridges white flashes and multi-frame anime impact strobes inside one shot.
+                  {tx(
+                    "Bridges white flashes and multi-frame anime impact strobes inside one shot.",
+                    "Menghubungkan kilatan cahaya putih dan impact frame anime dalam satu shot."
+                  )}
                 </p>
               </div>
               <Switch
@@ -3165,10 +3158,13 @@ export function SceneSplitView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="scn-detect-dissolve" className="block text-[12px] font-medium">
-                  Detect Opacity Dissolves
+                  {tx("Detect Opacity Dissolves", "Deteksi Transisi Opacity / Dissolve")}
                 </label>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Splits smooth cross-dissolves at their 50/50 midpoint while ignoring pans.
+                  {tx(
+                    "Splits smooth cross-dissolves at their 50/50 midpoint while ignoring pans.",
+                    "Memotong transisi cross-dissolve halus di titik tengah 50/50 tanpa terganggu pan."
+                  )}
                 </p>
               </div>
               <Switch
@@ -3215,7 +3211,7 @@ export function SceneSplitView({
                   className="text-[11px] font-medium underline underline-offset-2"
                   style={{ color: "var(--accent-highlight)" }}
                 >
-                  Undo Edits
+                  {tx("Undo Edits", "Batalkan Edit")}
                 </button>
               </div>
             )}
@@ -3229,7 +3225,7 @@ export function SceneSplitView({
                 }}
               >
                 <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
-                  {selectedScenes.length} / {computedScenes.length} selected (
+                  {selectedScenes.length} / {computedScenes.length} {tx("selected", "dipilih")} (
                   {selectedTotalSec.toFixed(1)}s)
                 </span>
                 <button
@@ -3242,12 +3238,12 @@ export function SceneSplitView({
                           .map((s) => s.defaultStartFrame)
                       )
                     );
-                    showToast("Selected clips 0.5s or longer");
+                    showToast(tx("Selected clips 0.5s or longer", "Memilih klip berdurasi >= 0.5 detik"));
                   }}
                   className="text-[11px] font-medium underline underline-offset-2"
                   style={{ color: "var(--accent-highlight)" }}
                 >
-                  Skip &lt;0.5s
+                  {tx("Skip <0.5s", "Lewati <0.5d")}
                 </button>
               </div>
             )}
@@ -3263,10 +3259,10 @@ export function SceneSplitView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Frame-Exact Export
+                {tx("Frame-Exact Export", "Ekspor Presisi Frame")}
               </h2>
               <span className="font-mono-tabular text-[10px]" style={{ color: "var(--status-ready)" }}>
-                Zero frame bleed
+                {tx("Zero frame bleed", "Tanpa bocor frame")}
               </span>
             </div>
 
@@ -3297,7 +3293,7 @@ export function SceneSplitView({
                   className="mb-1 block text-[11px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Quality
+                  {tx("Quality", "Kualitas")}
                 </label>
                 <select
                   id="scn-crf"
@@ -3307,9 +3303,9 @@ export function SceneSplitView({
                   className="motiq-select h-8 w-full rounded-[6px] px-2 text-[12px]"
                 >
                   <option value="14">CRF 14 (Master)</option>
-                  <option value="16">CRF 16 (High)</option>
-                  <option value="18">CRF 18 (Balanced)</option>
-                  <option value="22">CRF 22 (Light)</option>
+                  <option value="16">CRF 16 ({tx("High", "Tinggi")})</option>
+                  <option value="18">CRF 18 ({tx("Balanced", "Seimbang")})</option>
+                  <option value="22">CRF 22 ({tx("Light", "Ringan")})</option>
                 </select>
               </div>
             </div>
@@ -3321,7 +3317,7 @@ export function SceneSplitView({
                   className="mb-1 block text-[11px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Output Resolution
+                  {tx("Output Resolution", "Resolusi Output")}
                 </label>
                 <select
                   id="scn-res"
@@ -3330,7 +3326,9 @@ export function SceneSplitView({
                   className="motiq-select h-8 w-full rounded-[6px] px-2 text-[12px]"
                 >
                   <option value="0">
-                    {scanResult ? `Original (${scanResult.height}p)` : "Original (Exact)"}
+                    {scanResult
+                      ? `${tx("Original", "Asli")} (${scanResult.height}p)`
+                      : tx("Original (Exact)", "Asli (Eksak)")}
                   </option>
                   <option value="2160">2160p (4K)</option>
                   <option value="1440">1440p (2K)</option>
@@ -3346,7 +3344,7 @@ export function SceneSplitView({
                   className="mb-1 block text-[11px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Output FPS
+                  {tx("Output FPS", "FPS Output")}
                 </label>
                 <select
                   id="scn-fps"
@@ -3354,7 +3352,7 @@ export function SceneSplitView({
                   onChange={(e) => setTargetFps(Number(e.target.value) || 0)}
                   className="motiq-select h-8 w-full rounded-[6px] px-2 text-[12px]"
                 >
-                  <option value="0">Original (Exact)</option>
+                  <option value="0">{tx("Original (Exact)", "Asli (Eksak)")}</option>
                   <option value="23.976">23.976 fps</option>
                   <option value="24">24 fps</option>
                   <option value="30">30 fps</option>
@@ -3377,9 +3375,9 @@ export function SceneSplitView({
                 onChange={(e) => setAudioMode(e.target.value as AudioMode)}
                 className="motiq-select h-8 w-40 rounded-[6px] px-2 text-[12px]"
               >
-                <option value="copy">Copy Original</option>
+                <option value="copy">{tx("Copy Original", "Salin Asli")}</option>
                 <option value="encode_aac">AAC 192k</option>
-                <option value="mute">Mute</option>
+                <option value="mute">{tx("Mute", "Bisu")}</option>
               </select>
             </div>
 
@@ -3389,7 +3387,7 @@ export function SceneSplitView({
                 className="mb-1 block text-[11px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Output Folder (blank = next to source)
+                {tx("Output Folder (blank = next to source)", "Folder Output (kosong = sebelah sumber)")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -3397,7 +3395,7 @@ export function SceneSplitView({
                   type="text"
                   value={outputDir}
                   onChange={(e) => setOutputDir(e.target.value)}
-                  placeholder="Same folder as source video"
+                  placeholder={tx("Same folder as source video", "Folder sama dengan video sumber")}
                   className="motiq-input font-mono-tabular h-8 min-w-0 flex-1 rounded-[6px] px-2 text-[11px]"
                 />
                 {isTauri && (
@@ -3455,7 +3453,12 @@ export function SceneSplitView({
               style={{ color: "var(--accent-highlight)" }}
             >
               <SpinnerGap size={12} className="animate-spin" />
-              <span>Refining selected GOPs to exact frame cuts...</span>
+              <span>
+                {tx(
+                  "Refining selected GOPs to exact frame cuts...",
+                  "Menyempurnakan GOP terpilih ke potongan frame akurat..."
+                )}
+              </span>
             </div>
           )}
 
@@ -3468,7 +3471,12 @@ export function SceneSplitView({
               title="Send selected scenes straight into Detect Frame batch queue without exporting first"
             >
               <Scan size={14} aria-hidden="true" />
-              <span>Detect Frame ({selectedScenes.length} Scenes, No Export)</span>
+              <span>
+                {tx(
+                  `Detect Frame (${selectedScenes.length} Scenes, No Export)`,
+                  `Detect Frame (${selectedScenes.length} Scene, Tanpa Ekspor)`
+                )}
+              </span>
             </button>
           )}
 
@@ -3480,7 +3488,7 @@ export function SceneSplitView({
               style={{ borderColor: "var(--status-error)", color: "var(--status-error)" }}
             >
               <SpinnerGap size={14} className="animate-spin" />
-              <span>Cancel Export</span>
+              <span>{tx("Cancel Export", "Batalkan Ekspor")}</span>
             </button>
           ) : (
             <button
@@ -3492,8 +3500,11 @@ export function SceneSplitView({
               <Export size={14} aria-hidden="true" />
               <span>
                 {selectedScenes.length > 0
-                  ? `Export ${selectedScenes.length} Selected ${selectedScenes.length === 1 ? "Clip" : "Clips"}`
-                  : "Select Scenes to Export"}
+                  ? tx(
+                      `Export ${selectedScenes.length} Selected ${selectedScenes.length === 1 ? "Clip" : "Clips"}`,
+                      `Ekspor ${selectedScenes.length} Klip Terpilih`
+                    )
+                  : tx("Select Scenes to Export", "Pilih Scene untuk Ekspor")}
               </span>
             </button>
           )}
@@ -3513,7 +3524,12 @@ export function SceneSplitView({
                 }}
               >
                 <CheckCircle size={13} weight="fill" aria-hidden="true" />
-                <span>Send {lastExport.clips.length} to Render Studio</span>
+                <span>
+                  {tx(
+                    `Send ${lastExport.clips.length} to Render Studio`,
+                    `Kirim ${lastExport.clips.length} ke Render Studio`
+                  )}
+                </span>
                 <ArrowRight size={12} aria-hidden="true" />
               </button>
               <button

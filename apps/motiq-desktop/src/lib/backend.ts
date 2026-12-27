@@ -210,7 +210,7 @@ export async function downloadModel(modelId: string): Promise<string> {
 
 export async function getAppVersion(): Promise<string> {
   if (!isTauriRuntime()) {
-    return "1.3.0";
+    return "1.3.2";
   }
   return invoke<string>("get_app_version");
 }
@@ -218,8 +218,8 @@ export async function getAppVersion(): Promise<string> {
 export async function checkAppUpdate(): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      currentVersion: "1.3.0",
-      latestVersion: "1.3.0",
+      currentVersion: "1.3.2",
+      latestVersion: "1.3.2",
       updateAvailable: false,
       noReleasesYet: true,
       releaseName: "",

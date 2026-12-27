@@ -1,11 +1,11 @@
 ; Motiq Windows x64 Setup Script (Inno Setup 6)
 
 #define MyAppName "Motiq"
-#define MyAppVersion "1.3.0"
+#define MyAppVersion "1.3.2"
 #define MyAppPublisher "Em Faisal"
 #define MyAppURL "https://github.com/EmFaisal-code/Motiq"
 #define MyAppExeName "motiq-desktop.exe"
-#define SourceDir "..\dist\Motiq-v1.3.0-win64"
+#define SourceDir "..\dist\Motiq-v1.3.2-win64"
 
 [Setup]
 AppId={{8F3B9C1A-4D2E-4A7B-9E12-6C5D8A1F3E20}

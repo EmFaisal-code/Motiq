@@ -230,7 +230,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
               type="text"
               value={inspectPath}
               onChange={(e) => setInspectPath(e.target.value)}
-              placeholder="Path to video file (.mp4 / .mkv / .mov)"
+              placeholder={tx("Path to video file (.mp4 / .mkv / .mov)", "Lokasi file video (.mp4 / .mkv / .mov)")}
               className="motiq-input font-mono-tabular h-9 min-w-[200px] flex-1 rounded-[6px] px-2.5 text-[12px]"
             />
             {isTauri && (
@@ -252,7 +252,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
               disabled={inspectBusy}
               className="btn-secondary h-9 rounded-[6px] px-3.5 text-[12px] font-medium"
             >
-              {inspectBusy ? "Checking..." : "Inspect"}
+              {inspectBusy ? tx("Checking...", "Memeriksa...") : tx("Inspect", "Periksa")}
             </button>
           </div>
 
@@ -321,7 +321,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   onClick={() => onLoadClipInStudio(inspectPath.trim())}
                   className="btn-quiet inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium"
                 >
-                  <span>Send to Queue</span>
+                  <span>{tx("Send to Queue", "Kirim ke Antrean")}</span>
                   <ArrowRight size={13} aria-hidden="true" />
                 </button>
               </div>
@@ -344,10 +344,13 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
             />
             <div>
               <h2 id="tool-trim" className="font-display text-[15px] font-semibold">
-                Lossless Clip Trim
+                {tx("Lossless Clip Trim", "Potong Klip Lossless")}
               </h2>
               <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                Cut a section using stream copy (no re-encoding) before interpolating.
+                {tx(
+                  "Cut a section using stream copy (no re-encoding) before interpolating.",
+                  "Potong bagian video menggunakan stream copy (tanpa re-encode) sebelum interpolasi."
+                )}
               </p>
             </div>
           </div>
@@ -359,7 +362,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Source Video
+                {tx("Source Video", "Video Sumber")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -367,7 +370,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={trimInput}
                   onChange={(e) => setTrimInput(e.target.value)}
-                  placeholder="Path to source video"
+                  placeholder={tx("Path to source video", "Lokasi video sumber")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -397,7 +400,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Output Clip
+                {tx("Output Clip", "Klip Output")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -405,7 +408,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={trimOutput}
                   onChange={(e) => setTrimOutput(e.target.value)}
-                  placeholder="Destination file path"
+                  placeholder={tx("Destination file path", "Lokasi file tujuan")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -433,7 +436,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   className="text-[12px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Start (s):
+                  {tx("Start (s):", "Awal (d):")}
                 </label>
                 <input
                   id="trim-start"
@@ -451,7 +454,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   className="text-[12px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  End (s):
+                  {tx("End (s):", "Akhir (d):")}
                 </label>
                 <input
                   id="trim-end"
@@ -471,7 +474,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
               disabled={trimBusy}
               className="btn-secondary h-9 rounded-[6px] px-3.5 text-[12px] font-medium"
             >
-              {trimBusy ? "Trimming..." : "Trim Clip"}
+              {trimBusy ? tx("Trimming...", "Memotong...") : tx("Trim Clip", "Potong Klip")}
             </button>
           </div>
 
@@ -502,11 +505,13 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
             />
             <div>
               <h2 id="tool-remux" className="font-display text-[15px] font-semibold">
-                Container Remuxer (MKV / MP4 / MOV)
+                {tx("Container Remuxer (MKV / MP4 / MOV)", "Remux Container (MKV / MP4 / MOV)")}
               </h2>
               <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                Re-wrap video streams without re-encoding, adding faststart and hvc1 tags for
-                players and editors.
+                {tx(
+                  "Re-wrap video streams without re-encoding, adding faststart and hvc1 tags for players and editors.",
+                  "Bungkus ulang stream video tanpa re-encode dengan tag faststart dan hvc1 untuk player & editor."
+                )}
               </p>
             </div>
           </div>
@@ -518,7 +523,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Source Video
+                {tx("Source Video", "Video Sumber")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -526,7 +531,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={remuxInput}
                   onChange={(e) => setRemuxInput(e.target.value)}
-                  placeholder="Path to input video"
+                  placeholder={tx("Path to input video", "Lokasi video sumber")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -556,7 +561,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Destination File
+                {tx("Destination File", "File Tujuan")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -564,7 +569,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={remuxOutput}
                   onChange={(e) => setRemuxOutput(e.target.value)}
-                  placeholder="Destination (.mp4 / .mkv / .mov)"
+                  placeholder={tx("Destination (.mp4 / .mkv / .mov)", "Tujuan (.mp4 / .mkv / .mov)")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -599,9 +604,9 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 onChange={(e) => setRemuxAudio(e.target.value as "copy" | "encode_aac" | "mute")}
                 className="motiq-select h-8 rounded-[6px] px-2 text-[12px]"
               >
-                <option value="copy">Copy Original</option>
-                <option value="encode_aac">Convert AAC (192 kbps)</option>
-                <option value="mute">Strip Audio</option>
+                <option value="copy">{tx("Copy Original", "Salin Asli")}</option>
+                <option value="encode_aac">{tx("Convert AAC (192 kbps)", "Konversi AAC (192 kbps)")}</option>
+                <option value="mute">{tx("Strip Audio", "Hapus Audio")}</option>
               </select>
             </div>
 
@@ -611,7 +616,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
               disabled={remuxBusy}
               className="btn-secondary h-9 rounded-[6px] px-3.5 text-[12px] font-medium"
             >
-              {remuxBusy ? "Remuxing..." : "Remux Video"}
+              {remuxBusy ? tx("Remuxing...", "Memproses...") : tx("Remux Video", "Remux Video")}
             </button>
           </div>
 
@@ -642,10 +647,13 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
             />
             <div>
               <h2 id="tool-seq" className="font-display text-[15px] font-semibold">
-                Extract Image Sequence
+                {tx("Extract Image Sequence", "Ekstrak Urutan Gambar")}
               </h2>
               <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                Unpack a video file into numbered PNG or JPG frames for frame-by-frame inspection.
+                {tx(
+                  "Unpack a video file into numbered PNG or JPG frames for frame-by-frame inspection.",
+                  "Urai file video menjadi frame PNG atau JPG bernomor untuk pemeriksaan per frame."
+                )}
               </p>
             </div>
           </div>
@@ -657,7 +665,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Source Video
+                {tx("Source Video", "Video Sumber")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -665,7 +673,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={seqInput}
                   onChange={(e) => setSeqInput(e.target.value)}
-                  placeholder="Path to video file (.mp4 / .mkv)"
+                  placeholder={tx("Path to video file (.mp4 / .mkv)", "Lokasi file video (.mp4 / .mkv)")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -690,7 +698,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Output Folder
+                {tx("Output Folder", "Folder Output")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -698,7 +706,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={seqOutDir}
                   onChange={(e) => setSeqOutDir(e.target.value)}
-                  placeholder="Destination directory"
+                  placeholder={tx("Destination directory", "Folder tujuan")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -734,7 +742,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="motiq-select h-8 rounded-[6px] px-2 text-[12px]"
               >
                 <option value="png">PNG (Lossless)</option>
-                <option value="jpg">JPG (Compact)</option>
+                <option value="jpg">JPG ({tx("Compact", "Ringkas")})</option>
               </select>
             </div>
 
@@ -744,7 +752,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
               disabled={seqBusy}
               className="btn-secondary h-9 rounded-[6px] px-3.5 text-[12px] font-medium"
             >
-              {seqBusy ? "Extracting..." : "Extract Frames"}
+              {seqBusy ? tx("Extracting...", "Mengekstrak...") : tx("Extract Frames", "Ekstrak Frame")}
             </button>
           </div>
 
@@ -775,10 +783,13 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
             />
             <div>
               <h2 id="tool-gif" className="font-display text-[15px] font-semibold">
-                Video to GIF (Palette-Optimized)
+                {tx("Video to GIF (Palette-Optimized)", "Video ke GIF (Palet Optimal)")}
               </h2>
               <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                Two-pass FFmpeg palettegen/paletteuse conversion to preserve anime and game colors.
+                {tx(
+                  "Two-pass FFmpeg palettegen/paletteuse conversion to preserve anime and game colors.",
+                  "Konversi FFmpeg dua-pass untuk menjaga ketajaman warna anime dan game."
+                )}
               </p>
             </div>
           </div>
@@ -790,7 +801,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Source Video
+                {tx("Source Video", "Video Sumber")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -798,7 +809,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={gifInput}
                   onChange={(e) => setGifInput(e.target.value)}
-                  placeholder="Path to source video"
+                  placeholder={tx("Path to source video", "Lokasi video sumber")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -831,7 +842,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   type="text"
                   value={gifOutput}
                   onChange={(e) => setGifOutput(e.target.value)}
-                  placeholder="Path to output .gif"
+                  placeholder={tx("Path to output .gif", "Lokasi output .gif")}
                   className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
                 />
                 {isTauri && (
@@ -879,7 +890,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
                   className="text-[12px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Width (px):
+                  {tx("Width (px):", "Lebar (px):")}
                 </label>
                 <input
                   id="gif-width"
@@ -902,7 +913,7 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
               disabled={gifBusy}
               className="btn-secondary h-9 rounded-[6px] px-3.5 text-[12px] font-medium"
             >
-              {gifBusy ? "Converting..." : "Create GIF"}
+              {gifBusy ? tx("Converting...", "Mengonversi...") : tx("Create GIF", "Buat GIF")}
             </button>
           </div>
 

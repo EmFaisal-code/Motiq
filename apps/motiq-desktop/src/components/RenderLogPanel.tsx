@@ -11,6 +11,7 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import { listLogFiles, openLogsFolder, readLogFile } from "@/lib/backend";
+import { useI18n } from "@/lib/i18n";
 import type { LogFileInfo, RenderLogEntry } from "@/types/motiq";
 
 interface RenderLogPanelProps {
@@ -46,6 +47,7 @@ export function RenderLogPanel({
   onClearLogs,
   isTauri,
 }: RenderLogPanelProps) {
+  const { tx } = useI18n();
   const [viewMode, setViewMode] = useState<LogViewMode>("live");
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("all");
   const [autoScroll, setAutoScroll] = useState(true);
@@ -208,7 +210,7 @@ export function RenderLogPanel({
           style={{ color: "var(--text-primary)" }}
         >
           <TerminalWindow size={14} aria-hidden="true" style={{ color: "var(--accent-highlight)" }} />
-          <span>Interpolation Log</span>
+          <span>{tx("Interpolation Log", "Log Interpolasi")}</span>
           <span
             className="font-mono-tabular rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
             style={{
@@ -262,7 +264,7 @@ export function RenderLogPanel({
             aria-label={open ? "Collapse interpolation log" : "Expand interpolation log"}
             className="btn-quiet flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium"
           >
-            <span className="hidden sm:inline">{open ? "Hide" : "Show"}</span>
+            <span className="hidden sm:inline">{open ? tx("Hide", "Sembunyikan") : tx("Show", "Tampilkan")}</span>
             {open ? <CaretDown size={12} aria-hidden="true" /> : <CaretUp size={12} aria-hidden="true" />}
           </button>
         </div>
@@ -282,12 +284,8 @@ export function RenderLogPanel({
             <div className="flex flex-wrap items-center gap-1.5">
               <div
                 role="group"
-                aria-label="Log source"
-                className="flex rounded-[5px] border p-0.5"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                aria-label={tx("Log source", "Sumber log")}
+                className="motiq-segmented inline-flex gap-1"
               >
                 {(["live", "history"] as const).map((m) => (
                   <button
@@ -295,13 +293,9 @@ export function RenderLogPanel({
                     type="button"
                     aria-pressed={viewMode === m}
                     onClick={() => setViewMode(m)}
-                    className="rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors"
-                    style={{
-                      backgroundColor: viewMode === m ? "var(--bg-active)" : "transparent",
-                      color: viewMode === m ? "var(--text-primary)" : "var(--text-muted)",
-                    }}
+                    className="motiq-seg-btn h-[22px] px-2 text-[11px]"
                   >
-                    {m === "live" ? "Live" : "Saved Files"}
+                    {m === "live" ? tx("Live", "Langsung") : tx("Saved Files", "File Tersimpan")}
                   </button>
                 ))}
               </div>
@@ -314,10 +308,10 @@ export function RenderLogPanel({
                     onChange={(e) => setLevelFilter(e.target.value as LogLevelFilter)}
                     className="motiq-select h-6 rounded-[5px] px-2 text-[11px]"
                   >
-                    <option value="all">All levels</option>
+                    <option value="all">{tx("All levels", "Semua level")}</option>
                     <option value="info">Info</option>
-                    <option value="warn">Warnings</option>
-                    <option value="error">Errors</option>
+                    <option value="warn">{tx("Warnings", "Peringatan")}</option>
+                    <option value="error">{tx("Errors", "Error")}</option>
                   </select>
 
                   {jobOptions.length > 1 && (
@@ -327,7 +321,7 @@ export function RenderLogPanel({
                       onChange={(e) => onChangeJobFilter(e.target.value)}
                       className="motiq-select h-6 max-w-[180px] rounded-[5px] px-2 text-[11px]"
                     >
-                      <option value="all">All jobs</option>
+                      <option value="all">{tx("All jobs", "Semua tugas")}</option>
                       {jobOptions.map(([id, label]) => (
                         <option key={id} value={id}>
                           {label}
@@ -346,7 +340,7 @@ export function RenderLogPanel({
                       onChange={(e) => setAutoScroll(e.target.checked)}
                       className="h-3 w-3 accent-[#3b6f8c]"
                     />
-                    <span>Auto-scroll</span>
+                    <span>{tx("Auto-scroll", "Gulir otomatis")}</span>
                   </label>
                 </>
               ) : isTauri ? (
@@ -359,7 +353,7 @@ export function RenderLogPanel({
                     disabled={savedFiles.length === 0}
                   >
                     {savedFiles.length === 0 ? (
-                      <option value="">No saved log files yet</option>
+                      <option value="">{tx("No saved log files yet", "Belum ada file log tersimpan")}</option>
                     ) : (
                       savedFiles.map((f) => (
                         <option key={f.path} value={f.path}>
@@ -389,7 +383,7 @@ export function RenderLogPanel({
                 className="btn-quiet flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium disabled:opacity-40"
               >
                 {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                <span>{copied ? "Copied" : "Copy"}</span>
+                <span>{copied ? tx("Copied", "Tersalin") : tx("Copy", "Salin")}</span>
               </button>
               <button
                 type="button"
@@ -398,7 +392,7 @@ export function RenderLogPanel({
                 className="btn-quiet flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium disabled:opacity-40"
               >
                 <DownloadSimple size={12} aria-hidden="true" />
-                <span>Export</span>
+                <span>{tx("Export", "Ekspor")}</span>
               </button>
               {viewMode === "live" && (
                 <button
@@ -408,7 +402,7 @@ export function RenderLogPanel({
                   className="btn-quiet flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium disabled:opacity-40"
                 >
                   <Trash size={12} aria-hidden="true" />
-                  <span>Clear</span>
+                  <span>{tx("Clear", "Bersihkan")}</span>
                 </button>
               )}
             </div>
@@ -438,9 +432,10 @@ export function RenderLogPanel({
             {viewMode === "live" ? (
               filteredEntries.length === 0 ? (
                 <p style={{ color: "var(--text-muted)" }}>
-                  No interpolation logs yet. Start a render to stream live backend diagnostics
-                  (model load, GPU provider, encoder flags, FPS progress, cuts, remux, and errors).
-                  Each run is also saved to a persistent .log file in %LOCALAPPDATA%\Motiq\logs.
+                  {tx(
+                    "No interpolation logs yet. Start a render to stream live backend diagnostics (model load, GPU provider, encoder flags, FPS progress, cuts, remux, and errors). Each run is also saved to a persistent .log file in %LOCALAPPDATA%\\Motiq\\logs.",
+                    "Belum ada log interpolasi. Mulai render untuk melihat diagnosa proses langsung (muat model, GPU, encoder, progres FPS, scene cut, remux, dan error). Setiap sesi juga disimpan ke file .log di %LOCALAPPDATA%\\Motiq\\logs."
+                  )}
                 </p>
               ) : (
                 <div className="flex flex-col gap-0.5">
