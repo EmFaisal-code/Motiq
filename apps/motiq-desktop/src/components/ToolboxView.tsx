@@ -19,6 +19,7 @@ import {
   remuxMediaContainer,
   trimVideoClip,
 } from "@/lib/backend";
+import { useI18n } from "@/lib/i18n";
 import type { InspectResponse } from "@/types/motiq";
 
 interface ToolboxViewProps {
@@ -28,6 +29,7 @@ interface ToolboxViewProps {
 }
 
 export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewProps) {
+  const { tx } = useI18n();
   // 1. Media Inspector
   const [inspectPath, setInspectPath] = useState("");
   const [inspectBusy, setInspectBusy] = useState(false);
@@ -175,8 +177,10 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
         <div className="border-b pb-4" style={{ borderColor: "var(--border-subtle)" }}>
           <h1 className="font-display text-[20px] font-semibold tracking-[-0.015em]">Toolbox</h1>
           <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-            Lossless FFmpeg utilities for inspecting streams, trimming clips, remuxing containers,
-            extracting frames, and converting GIFs.
+            {tx(
+              "Lossless FFmpeg utilities for inspecting streams, trimming clips, remuxing containers, extracting frames, and converting GIFs.",
+              "Utilitas FFmpeg lossless untuk memeriksa stream, memotong klip, remux container, ekstrak frame, dan konversi GIF."
+            )}
           </p>
         </div>
 
@@ -209,11 +213,13 @@ export function ToolboxView({ onLoadClipInStudio, onLog, isTauri }: ToolboxViewP
             />
             <div>
               <h2 id="tool-inspect" className="font-display text-[15px] font-semibold">
-                Media Inspector
+                {tx("Media Inspector", "Inspektor Media")}
               </h2>
               <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                Check exact codec, bit depth, FPS ratio, VFR status, color tags, and embedded
-                tracks before rendering.
+                {tx(
+                  "Check exact codec, bit depth, FPS ratio, VFR status, color tags, and embedded tracks before rendering.",
+                  "Periksa codec, bit depth, rasio FPS, status VFR, tag warna, dan track sebelum render."
+                )}
               </p>
             </div>
           </div>

@@ -13,6 +13,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { RenderLogPanel } from "@/components/RenderLogPanel";
+import { useI18n } from "@/lib/i18n";
 import type { QueueVideoItem, RenderLogEntry, TelemetrySnapshot } from "@/types/motiq";
 
 interface VideoQueueStageProps {
@@ -87,6 +88,7 @@ export function VideoQueueStage({
 }: VideoQueueStageProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const { tx } = useI18n();
 
   const queuedCount = items.filter((i) => i.status === "queued").length;
   const completedCount = items.filter((i) => i.status === "completed").length;
@@ -169,8 +171,8 @@ export function VideoQueueStage({
             }}
           >
             {items.length === 0
-              ? "0 videos"
-              : `${items.length} ${items.length === 1 ? "video" : "videos"} / ${queuedCount} queued / ${completedCount} done`}
+              ? tx("0 videos", "0 video")
+              : `${items.length} ${items.length === 1 ? "video" : tx("videos", "video")} / ${queuedCount} ${tx("queued", "antri")} / ${completedCount} ${tx("done", "selesai")}`}
           </span>
         </div>
 
@@ -181,7 +183,7 @@ export function VideoQueueStage({
             className="btn-secondary flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium"
           >
             <Plus size={14} weight="bold" aria-hidden="true" />
-            <span>Add Videos</span>
+            <span>{tx("Add Videos", "Tambah Video")}</span>
           </button>
 
           {hasFinished && (
@@ -190,7 +192,7 @@ export function VideoQueueStage({
               onClick={onClearFinished}
               className="btn-quiet flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium"
             >
-              <span>Clear Finished</span>
+              <span>{tx("Clear Finished", "Hapus Selesai")}</span>
             </button>
           )}
 
@@ -201,7 +203,7 @@ export function VideoQueueStage({
               className="btn-quiet flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium"
             >
               <Trash size={14} aria-hidden="true" />
-              <span>Clear All</span>
+              <span>{tx("Clear All", "Hapus Semua")}</span>
             </button>
           )}
         </div>
@@ -283,10 +285,14 @@ export function VideoQueueStage({
               aria-hidden="true"
               style={{ color: "var(--text-muted)" }}
             />
-            <h2 className="font-display mt-3 text-[16px] font-semibold">No videos queued</h2>
+            <h2 className="font-display mt-3 text-[16px] font-semibold">
+              {tx("No videos queued", "Belum ada video di antrean")}
+            </h2>
             <p className="mt-1.5 max-w-sm text-[13px]" style={{ color: "var(--text-secondary)" }}>
-              Drop video files here or pick them below to inspect frame rates and queue batch GPU
-              interpolation.
+              {tx(
+                "Drop video files here or pick them below to inspect frame rates and queue batch GPU interpolation.",
+                "Seret file video ke sini atau pilih di bawah untuk memeriksa frame rate dan memulai interpolasi GPU."
+              )}
             </p>
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
@@ -296,7 +302,7 @@ export function VideoQueueStage({
                 className="btn-primary flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
               >
                 <Plus size={16} weight="bold" aria-hidden="true" />
-                <span>Add Video Files</span>
+                <span>{tx("Add Video Files", "Tambah File Video")}</span>
               </button>
             </div>
           </div>

@@ -1313,14 +1313,23 @@ async fn check_app_update() -> Result<UpdateCheckResult, String> {
     .map_err(|e| format!("Update check task failed: {e}"))?
 }
 
+fn is_allowed_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.contains(['"', '\'', '&', '|', ';', '<', '>', '\r', '\n', ' '])
+    {
+        return false;
+    }
+    trimmed.starts_with("https://github.com/EmFaisal-code/Motiq")
+        || trimmed.starts_with("https://objects.githubusercontent.com/")
+        || trimmed == "https://www.tiktok.com/@em.n.ef"
+        || trimmed == "https://sociabuzz.com/emef/tribe"
+}
+
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
-    let allowed = trimmed.starts_with("https://github.com/EmFaisal-code/Motiq")
-        || trimmed.starts_with("https://objects.githubusercontent.com/");
-    if !allowed
-        || trimmed.contains(['"', '\'', '&', '|', ';', '<', '>', '\r', '\n'])
-    {
+    if !is_allowed_external_url(trimmed) {
         return Err("Refused to open untrusted external URL.".to_string());
     }
     #[cfg(target_os = "windows")]
@@ -1363,26 +1372,34 @@ fn open_cache_folder() -> Result<String, String> {
 }
 
 #[tauri::command]
-fn get_resume_cache_info() -> ResumeCacheInfoPayload {
-    let dir = default_checkpoint_cache_dir();
-    let _ = prune_expired_checkpoints(&dir, CHECKPOINT_MAX_AGE_SECS);
-    let info = inspect_resume_cache(&dir);
-    ResumeCacheInfoPayload {
-        cache_dir: info.cache_dir,
-        total_bytes: info.total_bytes,
-        job_count: info.job_count,
-        max_age_hours: info.max_age_hours,
-    }
+async fn get_resume_cache_info() -> Result<ResumeCacheInfoPayload, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let dir = default_checkpoint_cache_dir();
+        let _ = prune_expired_checkpoints(&dir, CHECKPOINT_MAX_AGE_SECS);
+        let info = inspect_resume_cache(&dir);
+        ResumeCacheInfoPayload {
+            cache_dir: info.cache_dir,
+            total_bytes: info.total_bytes,
+            job_count: info.job_count,
+            max_age_hours: info.max_age_hours,
+        }
+    })
+    .await
+    .map_err(|e| format!("Failed to inspect resume cache: {e}"))
 }
 
 #[tauri::command]
-fn clear_resume_cache() -> ClearCacheResultPayload {
-    let dir = default_checkpoint_cache_dir();
-    let res = clear_all_checkpoints(&dir);
-    ClearCacheResultPayload {
-        freed_bytes: res.freed_bytes,
-        removed_jobs: res.removed_jobs,
-    }
+async fn clear_resume_cache() -> Result<ClearCacheResultPayload, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let dir = default_checkpoint_cache_dir();
+        let res = clear_all_checkpoints(&dir);
+        ClearCacheResultPayload {
+            freed_bytes: res.freed_bytes,
+            removed_jobs: res.removed_jobs,
+        }
+    })
+    .await
+    .map_err(|e| format!("Failed to clear resume cache: {e}"))
 }
 
 #[tauri::command]
@@ -1727,14 +1744,17 @@ async fn export_cutter_clip(
 }
 
 #[tauri::command]
-fn get_proxy_cache_info() -> cutter::ProxyCacheInfo {
-    let _ = cutter::prune_expired_proxies();
-    cutter::inspect_proxy_cache()
+async fn get_proxy_cache_info() -> Result<cutter::ProxyCacheInfo, String> {
+    tauri::async_runtime::spawn_blocking(cutter::inspect_proxy_cache)
+        .await
+        .map_err(|e| format!("Failed to inspect proxy cache: {e}"))
 }
 
 #[tauri::command]
-fn clear_proxy_cache() -> u64 {
-    cutter::clear_proxy_cache()
+async fn clear_proxy_cache() -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(cutter::clear_proxy_cache)
+        .await
+        .map_err(|e| format!("Failed to clear proxy cache: {e}"))
 }
 
 #[tauri::command]
@@ -1893,9 +1913,12 @@ fn main() {
 
     let root = find_workspace_root();
     ensure_ort_env_path(&root);
-    // Auto-clean abandoned chunk checkpoint & proxy preview caches older than 2 days (48 hours) on startup.
-    let _ = prune_expired_checkpoints(&default_checkpoint_cache_dir(), CHECKPOINT_MAX_AGE_SECS);
-    let _ = cutter::prune_expired_proxies();
+    // Auto-clean abandoned chunk checkpoint & proxy preview caches on a background thread
+    // so startup and UI rendering never stall on large cache folders.
+    std::thread::spawn(|| {
+        let _ = prune_expired_checkpoints(&default_checkpoint_cache_dir(), CHECKPOINT_MAX_AGE_SECS);
+        let _ = cutter::prune_expired_proxies();
+    });
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -2028,5 +2051,15 @@ mod tests {
         assert_eq!(parsed.latest_version, "1.4.0");
         assert!(parsed.installer_url.as_deref().unwrap().ends_with("Setup.exe"));
         assert!(parsed.portable_url.as_deref().unwrap().ends_with(".zip"));
+    }
+
+    #[test]
+    fn external_url_allowlist_permits_creator_and_github_only() {
+        assert!(is_allowed_external_url("https://github.com/EmFaisal-code/Motiq/releases"));
+        assert!(is_allowed_external_url("https://www.tiktok.com/@em.n.ef"));
+        assert!(is_allowed_external_url("https://sociabuzz.com/emef/tribe"));
+        assert!(!is_allowed_external_url("https://evil.example.com/phish"));
+        assert!(!is_allowed_external_url("https://www.tiktok.com/@em.n.ef&calc"));
+        assert!(!is_allowed_external_url("file:///C:/Windows/System32/cmd.exe"));
     }
 }

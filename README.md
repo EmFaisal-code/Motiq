@@ -69,6 +69,13 @@ cargo build --release -p motiq-desktop --features tauri/custom-protocol
 
 Prebuilt Windows x64 installer (`Motiq-v1.3.0-win64-Setup.exe`) and portable (`Motiq-v1.3.0-win64.zip`) packages — bundling FFmpeg, `libmpv-2.dll`, ONNX Runtime, and default RIFE models — are distributed via **GitHub Releases** rather than committed directly to Git.
 
+## Creator & Support
+
+Created by **Em Faisal**
+
+- TikTok: [@em.n.ef](https://www.tiktok.com/@em.n.ef)
+- Support / Donate: [SociaBuzz Tribe](https://sociabuzz.com/emef/tribe)
+
 ## License
 
 Source code is provided for personal and educational use. Bundled third-party components (`FFmpeg`, `libmpv`, `ncnn`, `ONNX Runtime`, and AI model weights) remain subject to their respective licenses.

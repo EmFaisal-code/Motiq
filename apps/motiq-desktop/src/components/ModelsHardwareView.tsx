@@ -8,6 +8,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { downloadModel, openModelsFolder, runModelBenchmark } from "@/lib/backend";
+import { useI18n } from "@/lib/i18n";
 import type { BenchReport, HardwareProbeResponse, ModelItem } from "@/types/motiq";
 
 interface ModelsHardwareViewProps {
@@ -37,6 +38,7 @@ export function ModelsHardwareView({
   const [benchResult, setBenchResult] = useState<BenchReport | null>(null);
   const [benchError, setBenchError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const { tx } = useI18n();
 
   const handleDownload = async (modelId: string) => {
     setDownloadingId(modelId);
@@ -73,11 +75,13 @@ export function ModelsHardwareView({
         >
           <div>
             <h1 className="font-display text-[20px] font-semibold tracking-[-0.015em]">
-              Models & Hardware
+              {tx("Models & Hardware", "Model & Hardware")}
             </h1>
             <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-              Detected local GPUs (wgpu DX12/Vulkan), ONNX Runtime Execution Providers, FFmpeg
-              codecs, and registered AI models.
+              {tx(
+                "Detected local GPUs (wgpu DX12/Vulkan), ONNX Runtime Execution Providers, FFmpeg codecs, and registered AI models.",
+                "GPU lokal terdeteksi (DX12/Vulkan), Execution Provider ONNX Runtime, codec FFmpeg, dan daftar model AI."
+              )}
             </p>
           </div>
 
@@ -93,7 +97,7 @@ export function ModelsHardwareView({
                 className="btn-quiet flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
               >
                 <FolderOpen size={15} aria-hidden="true" />
-                <span>Open Folder</span>
+                <span>{tx("Open Folder", "Buka Folder")}</span>
               </button>
             )}
             <button

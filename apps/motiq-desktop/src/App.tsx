@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { ClipCutterView } from "@/components/ClipCutterView";
 import { ConfigView } from "@/components/ConfigView";
 import { DetectFrameView } from "@/components/DetectFrameView";
+import { ViewErrorBoundary } from "@/components/ErrorBoundary";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ModelsHardwareView } from "@/components/ModelsHardwareView";
 import { SceneSplitView } from "@/components/SceneSplitView";
@@ -2090,37 +2091,39 @@ export function App() {
       )}
 
       {activeTab === "config" && (
-        <ConfigView
-          autoSave={autoSave}
-          onChangeAutoSave={setAutoSave}
-          namingTemplate={namingTemplate}
-          onChangeNamingTemplate={setNamingTemplate}
-          defaultOutputDir={defaultOutputDir}
-          onChangeDefaultOutputDir={setDefaultOutputDir}
-          postRenderAction={postRenderAction}
-          onChangePostRenderAction={setPostRenderAction}
-          resumeEnabled={resumeEnabled}
-          onChangeResumeEnabled={setResumeEnabled}
-          chunkFrames={chunkFrames}
-          onChangeChunkFrames={setChunkFrames}
-          containerFormat={containerFormat}
-          appVersion={appVersion}
-          autoCheckUpdates={autoCheckUpdates}
-          onChangeAutoCheckUpdates={handleChangeAutoCheckUpdates}
-          updateInfo={updateInfo}
-          updateChecking={updateChecking}
-          updateError={updateError}
-          onCheckUpdatesNow={() => {
-            void runUpdateCheck(false);
-          }}
-          onOpenExternalUrl={handleOpenExternalUrl}
-          onExportConfig={handleExportConfig}
-          onImportConfig={handleImportConfig}
-          onResetAllSettings={handleResetAllSettings}
-          logs={logs}
-          onClearLogs={() => setLogs([])}
-          isTauri={isTauri}
-        />
+        <ViewErrorBoundary resetKey={activeTab}>
+          <ConfigView
+            autoSave={autoSave}
+            onChangeAutoSave={setAutoSave}
+            namingTemplate={namingTemplate}
+            onChangeNamingTemplate={setNamingTemplate}
+            defaultOutputDir={defaultOutputDir}
+            onChangeDefaultOutputDir={setDefaultOutputDir}
+            postRenderAction={postRenderAction}
+            onChangePostRenderAction={setPostRenderAction}
+            resumeEnabled={resumeEnabled}
+            onChangeResumeEnabled={setResumeEnabled}
+            chunkFrames={chunkFrames}
+            onChangeChunkFrames={setChunkFrames}
+            containerFormat={containerFormat}
+            appVersion={appVersion}
+            autoCheckUpdates={autoCheckUpdates}
+            onChangeAutoCheckUpdates={handleChangeAutoCheckUpdates}
+            updateInfo={updateInfo}
+            updateChecking={updateChecking}
+            updateError={updateError}
+            onCheckUpdatesNow={() => {
+              void runUpdateCheck(false);
+            }}
+            onOpenExternalUrl={handleOpenExternalUrl}
+            onExportConfig={handleExportConfig}
+            onImportConfig={handleImportConfig}
+            onResetAllSettings={handleResetAllSettings}
+            logs={logs}
+            onClearLogs={() => setLogs([])}
+            isTauri={isTauri}
+          />
+        </ViewErrorBoundary>
       )}
     </AppShell>
   );

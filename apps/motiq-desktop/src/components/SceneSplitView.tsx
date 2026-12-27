@@ -28,6 +28,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { Switch } from "@/components/ui/Switch";
+import { useI18n } from "@/lib/i18n";
 import {
   cancelSceneExport,
   cancelSceneScan,
@@ -913,6 +914,7 @@ export function SceneSplitView({
   onLog,
   isTauri,
 }: SceneSplitViewProps) {
+  const { tx } = useI18n();
   const [scanResult, setScanResult] = useState<SceneScanResult | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<SceneScanProgress | null>(null);
@@ -2947,8 +2949,14 @@ export function SceneSplitView({
             </div>
             <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
               {scanMode === "full"
-                ? "Checks every frame on GPU + CPU, streaming exact scenes live with 0ms RAM thumbnails."
-                : "8-second keyframe overview; clicking or exporting refines full GOP frames."}
+                ? tx(
+                    "Checks every frame on GPU + CPU, streaming exact scenes live with 0ms RAM thumbnails.",
+                    "Memeriksa tiap frame di GPU + CPU secara langsung dengan thumbnail RAM 0ms."
+                  )
+                : tx(
+                    "8-second keyframe overview; clicking or exporting refines full GOP frames.",
+                    "Ringkasan keyframe cepat (~8 detik); klik atau export akan menyempurnakan GOP penuh."
+                  )}
             </p>
 
             {/* Optional Scan Time Range (blank = full video) */}
@@ -3002,10 +3010,10 @@ export function SceneSplitView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Scene Detection
+                {tx("Scene Detection", "Deteksi Scene")}
               </h2>
               <span className="font-mono-tabular text-[10px]" style={{ color: "var(--text-muted)" }}>
-                Instant re-split
+                {tx("Instant re-split", "Pisah instan")}
               </span>
             </div>
 
@@ -3055,8 +3063,14 @@ export function SceneSplitView({
               </div>
               <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
                 {contentProfile === "anime_2d"
-                  ? "Isolated 2D cel rules: ignores pose loops & glow flares, sharpens OP/fade cuts."
-                  : "Frozen 3D / CGI rules for games, trailers, and live-action footage."}
+                  ? tx(
+                      "Isolated 2D cel rules: ignores pose loops & glow flares, sharpens OP/fade cuts.",
+                      "Aturan khusus anime 2D: mengabaikan loop pose & flash cahaya, mempertajam potongan OP/fade."
+                    )
+                  : tx(
+                      "Frozen 3D / CGI rules for games, trailers, and live-action footage.",
+                      "Aturan 3D / CGI untuk game, trailer, dan video live-action."
+                    )}
               </p>
             </div>
 
@@ -3071,9 +3085,9 @@ export function SceneSplitView({
             >
               {(
                 [
-                  { id: "strict", label: "Strict" },
-                  { id: "balanced", label: "Balanced" },
-                  { id: "sensitive", label: "Sensitive" },
+                  { id: "strict", label: tx("Strict", "Ketat") },
+                  { id: "balanced", label: tx("Balanced", "Seimbang") },
+                  { id: "sensitive", label: tx("Sensitive", "Sensitif") },
                 ] as Array<{ id: SceneSensitivity; label: string }>
               ).map((opt) => {
                 const active = sensitivity === opt.id;
@@ -3106,7 +3120,7 @@ export function SceneSplitView({
                 className="text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Min Scene Length
+                {tx("Min Scene Length", "Durasi Scene Min")}
               </label>
               <select
                 id="scn-min-dur"

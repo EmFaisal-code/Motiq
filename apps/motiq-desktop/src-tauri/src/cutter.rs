@@ -560,26 +560,46 @@ pub fn proxy_cache_dir() -> PathBuf {
 }
 
 fn dir_size_and_mtime(path: &Path) -> (u64, u64, u64) {
-    if path.is_file() {
-        let meta = std::fs::metadata(path).ok();
-        let sz = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-        let mt = meta
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        return (sz, 1, mt);
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (0, 0, 0);
+    };
+    let self_mt = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if meta.is_file() {
+        return (meta.len(), 1, self_mt);
     }
     let mut bytes = 0u64;
     let mut files = 0u64;
-    let mut newest_mt = 0u64;
-    if let Ok(entries) = std::fs::read_dir(path) {
+    let mut newest_mt = self_mt;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for e in entries.flatten() {
-            let p = e.path();
-            let (b, f, mt) = dir_size_and_mtime(&p);
-            bytes = bytes.saturating_add(b);
-            files = files.saturating_add(f);
-            newest_mt = newest_mt.max(mt);
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(e.path());
+            } else if ft.is_file() {
+                if let Ok(m) = e.metadata() {
+                    bytes = bytes.saturating_add(m.len());
+                    files = files.saturating_add(1);
+                    if let Some(mt) = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                    {
+                        if mt > newest_mt {
+                            newest_mt = mt;
+                        }
+                    }
+                }
+            }
         }
     }
     (bytes, files, newest_mt)
@@ -594,6 +614,8 @@ pub fn prune_expired_proxies() -> u64 {
     prune_expired_proxies_in_dir(&dir, now_secs, CHECKPOINT_MAX_AGE_SECS, PROXY_CACHE_MAX_BYTES)
 }
 
+const MAX_EPHEMERAL_SESSION_DIRS: usize = 6;
+
 fn prune_expired_proxies_in_dir(
     dir: &Path,
     now_secs: u64,
@@ -606,11 +628,12 @@ fn prune_expired_proxies_in_dir(
     };
 
     let mut survivors: Vec<(PathBuf, u64, u64, bool)> = Vec::new();
+    let mut ephemeral_dirs: Vec<(PathBuf, u64, u64)> = Vec::new();
     let mut total_bytes = 0u64;
 
     for entry in entries.flatten() {
         let path = entry.path();
-        let is_dir = path.is_dir();
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         let (sz, _, mtime) = dir_size_and_mtime(&path);
         if now_secs.saturating_sub(mtime) >= max_age_secs {
             let removed = if is_dir {
@@ -623,8 +646,29 @@ fn prune_expired_proxies_in_dir(
                 continue;
             }
         }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if is_dir && (name.starts_with("detect_") || name.starts_with("scene_")) {
+            ephemeral_dirs.push((path, sz, mtime));
+        } else {
+            total_bytes = total_bytes.saturating_add(sz);
+            survivors.push((path, sz, mtime, is_dir));
+        }
+    }
+
+    // Keep only the newest few ephemeral Detect Frame / Scene Split frame-preview sessions
+    // so thousands of temporary preview JPEGs never accumulate across runs.
+    if ephemeral_dirs.len() > MAX_EPHEMERAL_SESSION_DIRS {
+        ephemeral_dirs.sort_by_key(|(_, _, mt)| *mt);
+        let drop_cnt = ephemeral_dirs.len() - MAX_EPHEMERAL_SESSION_DIRS;
+        for (path, sz, _) in ephemeral_dirs.drain(0..drop_cnt) {
+            if std::fs::remove_dir_all(&path).is_ok() {
+                freed = freed.saturating_add(sz);
+            }
+        }
+    }
+    for (path, sz, mtime) in ephemeral_dirs {
         total_bytes = total_bytes.saturating_add(sz);
-        survivors.push((path, sz, mtime, is_dir));
+        survivors.push((path, sz, mtime, true));
     }
 
     // Enforce total proxy disk cap (LRU by newest modification timestamp).

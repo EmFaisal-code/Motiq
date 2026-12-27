@@ -5,6 +5,8 @@ import {
   DownloadSimple,
   FilmSlate,
   FilmStrip,
+  Globe,
+  Heart,
   List,
   Moon,
   Scan,
@@ -12,9 +14,16 @@ import {
   SidebarSimple,
   Sliders,
   Sun,
+  TiktokLogo,
   Wrench,
   X,
 } from "@phosphor-icons/react";
+import {
+  CREATOR_DONATE_URL,
+  CREATOR_NAME,
+  CREATOR_TIKTOK_URL,
+  useI18n,
+} from "@/lib/i18n";
 import type {
   HardwareProbeResponse,
   ThemeMode,
@@ -43,19 +52,20 @@ interface AppShellProps {
 
 interface NavItem {
   id: WorkspaceTab;
-  label: string;
+  labelEn: string;
+  labelId: string;
   group: "Studio" | "System";
   icon: typeof FilmStrip;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "studio", label: "Render Studio", group: "Studio", icon: FilmStrip },
-  { id: "cutter", label: "Clip Cutter", group: "Studio", icon: Scissors },
-  { id: "scenes", label: "Scene Split", group: "Studio", icon: FilmSlate },
-  { id: "detect", label: "Detect Frame", group: "Studio", icon: Scan },
-  { id: "models", label: "Models & Hardware", group: "System", icon: Cpu },
-  { id: "toolbox", label: "Toolbox", group: "System", icon: Wrench },
-  { id: "config", label: "Config", group: "System", icon: Sliders },
+  { id: "studio", labelEn: "Render Studio", labelId: "Render Studio", group: "Studio", icon: FilmStrip },
+  { id: "cutter", labelEn: "Clip Cutter", labelId: "Clip Cutter", group: "Studio", icon: Scissors },
+  { id: "scenes", labelEn: "Scene Split", labelId: "Scene Split", group: "Studio", icon: FilmSlate },
+  { id: "detect", labelEn: "Detect Frame", labelId: "Detect Frame", group: "Studio", icon: Scan },
+  { id: "models", labelEn: "Models & Hardware", labelId: "Model & Hardware", group: "System", icon: Cpu },
+  { id: "toolbox", labelEn: "Toolbox", labelId: "Toolbox", group: "System", icon: Wrench },
+  { id: "config", labelEn: "Config", labelId: "Pengaturan", group: "System", icon: Sliders },
 ];
 
 export function AppShell({
@@ -79,6 +89,7 @@ export function AppShell({
   const mobileTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileCloseRef = useRef<HTMLButtonElement | null>(null);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  const { lang, toggleLang, tx } = useI18n();
 
   useEffect(() => {
     if (!updateDialogOpen) return;
@@ -120,10 +131,10 @@ export function AppShell({
   }, [mobileNavOpen, onSetMobileNavOpen]);
 
   const activeProviderLabel = (() => {
-    if (!isTauri) return "Browser Preview";
-    if (!hardware) return "Scanning GPU...";
+    if (!isTauri) return tx("Browser Preview", "Pratinjau Browser");
+    if (!hardware) return tx("Scanning GPU...", "Memindai GPU...");
     const ready = hardware.ort.providers.find((p) => p.available && p.name !== "CPU");
-    return ready ? `${ready.name} Ready` : "CPU Fallback";
+    return ready ? `${ready.name} ${tx("Ready", "Siap")}` : tx("CPU Fallback", "Mode CPU");
   })();
 
   const readyGpuActive = Boolean(
@@ -141,12 +152,13 @@ export function AppShell({
                 className="px-3 pb-1 text-[11px] font-semibold tracking-wider uppercase"
                 style={{ color: "var(--text-muted)" }}
               >
-                {group}
+                {group === "Studio" ? "Studio" : tx("System", "Sistem")}
               </div>
             )}
             {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const label = tx(item.labelEn, item.labelId);
               return (
                 <button
                   key={item.id}
@@ -156,8 +168,8 @@ export function AppShell({
                     onAfterSelect?.();
                   }}
                   aria-current={isActive ? "page" : undefined}
-                  aria-label={collapsed ? item.label : undefined}
-                  title={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? label : undefined}
+                  title={collapsed ? label : undefined}
                   className="nav-item relative flex min-h-[44px] items-center gap-2.5 rounded-[7px] px-3 text-left text-[13px] transition-colors duration-150 md:min-h-[38px]"
                   style={{
                     backgroundColor: isActive ? "var(--bg-active)" : "transparent",
@@ -182,7 +194,7 @@ export function AppShell({
                       color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
                     }}
                   />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
+                  {!collapsed && <span className="truncate">{label}</span>}
                 </button>
               );
             })}
@@ -462,23 +474,91 @@ export function AppShell({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            title={theme === "dark" ? "Light Mode" : "Dark Mode"}
-            className="btn-quiet flex h-9 items-center gap-2 rounded-[7px] px-2.5 text-[12px] font-medium"
-            style={{
-              justifyContent: railCollapsed ? "center" : "flex-start",
-            }}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleLang}
+              aria-label={tx("Switch language to Bahasa Indonesia", "Ganti bahasa ke English")}
+              title={tx("Bahasa Indonesia", "English")}
+              className="btn-quiet flex h-8 flex-1 items-center gap-1.5 rounded-[7px] px-2 text-[11px] font-medium"
+              style={{ justifyContent: railCollapsed ? "center" : "flex-start" }}
+            >
+              <Globe size={15} aria-hidden="true" className="shrink-0" />
+              {!railCollapsed && <span>{lang === "id" ? "ID" : "EN"}</span>}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={
+                theme === "dark"
+                  ? tx("Switch to light theme", "Ganti ke tema terang")
+                  : tx("Switch to dark theme", "Ganti ke tema gelap")
+              }
+              title={
+                theme === "dark"
+                  ? tx("Light Mode", "Mode Terang")
+                  : tx("Dark Mode", "Mode Gelap")
+              }
+              className="btn-quiet flex h-8 flex-1 items-center gap-1.5 rounded-[7px] px-2 text-[11px] font-medium"
+              style={{ justifyContent: railCollapsed ? "center" : "flex-start" }}
+            >
+              {theme === "dark" ? (
+                <Sun size={15} aria-hidden="true" className="shrink-0" />
+              ) : (
+                <Moon size={15} aria-hidden="true" className="shrink-0" />
+              )}
+              {!railCollapsed && (
+                <span className="truncate">
+                  {theme === "dark"
+                    ? tx("Light", "Terang")
+                    : tx("Dark", "Gelap")}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-1 border-t pt-2"
+            style={{ borderColor: "var(--border-subtle)" }}
           >
-            {theme === "dark" ? (
-              <Sun size={16} aria-hidden="true" />
-            ) : (
-              <Moon size={16} aria-hidden="true" />
+            {!railCollapsed && (
+              <span
+                className="truncate px-1 text-[11px]"
+                style={{ color: "var(--text-muted)" }}
+                title={`${tx("Created by", "Dibuat oleh")} ${CREATOR_NAME}`}
+              >
+                {tx("by", "oleh")}{" "}
+                <strong className="font-medium" style={{ color: "var(--text-secondary)" }}>
+                  {CREATOR_NAME}
+                </strong>
+              </span>
             )}
-            {!railCollapsed && <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>}
-          </button>
+            <div
+              className="flex items-center gap-1"
+              style={{ marginInline: railCollapsed ? "auto" : undefined }}
+            >
+              <button
+                type="button"
+                onClick={() => onOpenExternalUrl(CREATOR_TIKTOK_URL)}
+                aria-label={`TikTok ${CREATOR_NAME} (@em.n.ef)`}
+                title={`TikTok ${CREATOR_NAME} (@em.n.ef)`}
+                className="btn-quiet flex h-7 w-7 items-center justify-center rounded-[5px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <TiktokLogo size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenExternalUrl(CREATOR_DONATE_URL)}
+                aria-label={tx(`Donate to ${CREATOR_NAME}`, `Donasi ke ${CREATOR_NAME}`)}
+                title={tx("Donate via SociaBuzz", "Donasi lewat SociaBuzz")}
+                className="btn-quiet flex h-7 w-7 items-center justify-center rounded-[5px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Heart size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         </div>
       </nav>
 
@@ -501,13 +581,16 @@ export function AppShell({
                 style={{ color: "var(--accent-highlight)" }}
               />
               <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
-                Motiq v{updateInfo.latestVersion} is available
+                {tx(
+                  `Motiq v${updateInfo.latestVersion} is available`,
+                  `Motiq v${updateInfo.latestVersion} sudah tersedia`
+                )}
               </span>
               <span
                 className="font-mono-tabular hidden text-[11px] sm:inline"
                 style={{ color: "var(--text-muted)" }}
               >
-                (installed v{updateInfo.currentVersion})
+                ({tx("installed", "terpasang")} v{updateInfo.currentVersion})
               </span>
             </div>
 
@@ -517,7 +600,7 @@ export function AppShell({
                 onClick={() => setUpdateDialogOpen(true)}
                 className="btn-quiet h-7 rounded-[5px] px-2.5 text-[11px] font-medium"
               >
-                What's New
+                {tx("What's New", "Lihat Detail")}
               </button>
               <button
                 type="button"
@@ -525,13 +608,13 @@ export function AppShell({
                 className="btn-primary flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[11px] font-semibold"
               >
                 <DownloadSimple size={13} aria-hidden="true" />
-                <span>Download Update</span>
+                <span>{tx("Download Update", "Unduh Update")}</span>
               </button>
               <button
                 type="button"
                 onClick={onDismissUpdateBanner}
-                aria-label="Dismiss update notification"
-                title="Dismiss for this version"
+                aria-label={tx("Dismiss update notification", "Tutup notifikasi update")}
+                title={tx("Dismiss for this version", "Sembunyikan untuk versi ini")}
                 className="flex h-7 w-7 items-center justify-center rounded-[5px] transition-colors duration-150"
                 style={{ color: "var(--text-muted)" }}
               >
@@ -552,7 +635,7 @@ export function AppShell({
         >
           <button
             type="button"
-            aria-label="Close update details"
+            aria-label={tx("Close update details", "Tutup detail update")}
             onClick={() => setUpdateDialogOpen(false)}
             className="fixed inset-0 bg-black/65"
           />
@@ -577,13 +660,15 @@ export function AppShell({
                   style={{ color: "var(--text-secondary)" }}
                 >
                   v{updateInfo.currentVersion} -&gt; v{updateInfo.latestVersion}
-                  {formattedReleaseDate ? ` · Released ${formattedReleaseDate}` : ""}
+                  {formattedReleaseDate
+                    ? ` · ${tx("Released", "Dirilis")} ${formattedReleaseDate}`
+                    : ""}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setUpdateDialogOpen(false)}
-                aria-label="Close update dialog"
+                aria-label={tx("Close update dialog", "Tutup dialog update")}
                 className="flex h-8 w-8 items-center justify-center rounded-[6px]"
                 style={{ color: "var(--text-secondary)" }}
               >
@@ -599,7 +684,11 @@ export function AppShell({
                 color: "var(--text-secondary)",
               }}
             >
-              {updateInfo.releaseNotes || "See full changelog on the GitHub Releases page."}
+              {updateInfo.releaseNotes ||
+                tx(
+                  "See full changelog on the GitHub Releases page.",
+                  "Lihat daftar perubahan lengkap di halaman GitHub Releases."
+                )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -609,7 +698,7 @@ export function AppShell({
                 className="btn-quiet flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
               >
                 <ArrowSquareOut size={14} aria-hidden="true" />
-                <span>View on GitHub</span>
+                <span>{tx("View on GitHub", "Lihat di GitHub")}</span>
               </button>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -620,7 +709,7 @@ export function AppShell({
                     className="btn-secondary flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
                   >
                     <DownloadSimple size={14} aria-hidden="true" />
-                    <span>Portable ZIP</span>
+                    <span>{tx("Portable ZIP", "ZIP Portable")}</span>
                   </button>
                 )}
                 <button
@@ -629,7 +718,11 @@ export function AppShell({
                   className="btn-primary flex h-9 items-center gap-1.5 rounded-[6px] px-3.5 text-[12px] font-semibold"
                 >
                   <DownloadSimple size={14} aria-hidden="true" />
-                  <span>{updateInfo.installerUrl ? "Download Installer" : "Open Release"}</span>
+                  <span>
+                    {updateInfo.installerUrl
+                      ? tx("Download Installer", "Unduh Installer")
+                      : tx("Open Release", "Buka Rilis")}
+                  </span>
                 </button>
               </div>
             </div>

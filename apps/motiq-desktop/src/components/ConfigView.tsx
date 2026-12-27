@@ -5,6 +5,9 @@ import {
   ArrowSquareOut,
   DownloadSimple,
   FolderOpen,
+  Globe,
+  Heart,
+  TiktokLogo,
   Trash,
   UploadSimple,
 } from "@phosphor-icons/react";
@@ -17,6 +20,14 @@ import {
   openCacheFolder,
   pickDirectory,
 } from "@/lib/backend";
+import {
+  CREATOR_DONATE_URL,
+  CREATOR_NAME,
+  CREATOR_TIKTOK_URL,
+  MOTIQ_GITHUB_URL,
+  MOTIQ_RELEASES_URL,
+  useI18n,
+} from "@/lib/i18n";
 import type {
   ActivityLogEntry,
   OutputNamingTemplate,
@@ -57,7 +68,7 @@ interface ConfigViewProps {
 }
 
 function formatCacheBytes(bytes: number): string {
-  if (bytes <= 0) return "0 B";
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
@@ -92,7 +103,9 @@ export function ConfigView({
   onClearLogs,
   isTauri,
 }: ConfigViewProps) {
+  const { lang, setLang, tx } = useI18n();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cacheInfo, setCacheInfo] = useState<ResumeCacheInfo>({
@@ -116,17 +129,26 @@ export function ConfigView({
         getResumeCacheInfo(),
         getProxyCacheInfo(),
       ]);
-      setCacheInfo(resume);
-      setProxyCacheInfo(proxy);
+      if (!mountedRef.current) return;
+      if (resume) setCacheInfo(resume);
+      if (proxy) setProxyCacheInfo(proxy);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      if (mountedRef.current) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setCacheBusy(false);
+      if (mountedRef.current) {
+        setCacheBusy(false);
+      }
     }
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     void refreshCacheInfo();
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   const previewName = (() => {
@@ -148,7 +170,12 @@ export function ConfigView({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setStatusMsg("Exported current settings to motiq-config.json.");
+    setStatusMsg(
+      tx(
+        "Exported current settings to motiq-config.json.",
+        "Pengaturan saat ini berhasil diekspor ke motiq-config.json."
+      )
+    );
   };
 
   const handleImportFile = async (file: File) => {
@@ -158,9 +185,11 @@ export function ConfigView({
       const text = await file.text();
       const res = onImportConfig(text);
       if (res.ok) {
-        setStatusMsg(`Imported settings from ${file.name}.`);
+        setStatusMsg(
+          tx(`Imported settings from ${file.name}.`, `Pengaturan berhasil diimpor dari ${file.name}.`)
+        );
       } else {
-        setErrorMsg(res.error ?? "Invalid configuration file.");
+        setErrorMsg(res.error ?? tx("Invalid configuration file.", "File konfigurasi tidak valid."));
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -182,10 +211,14 @@ export function ConfigView({
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div>
-            <h1 className="font-display text-[20px] font-semibold tracking-[-0.015em]">Config</h1>
+            <h1 className="font-display text-[20px] font-semibold tracking-[-0.015em]">
+              {tx("Config", "Pengaturan")}
+            </h1>
             <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-              Output naming rules, default destination folder, portable JSON presets, and session
-              activity log.
+              {tx(
+                "Language, output naming rules, cache management, software updates, and creator info.",
+                "Bahasa antarmuka, aturan penamaan output, manajemen cache, cek update, dan info pembuat."
+              )}
             </p>
           </div>
 
@@ -207,7 +240,7 @@ export function ConfigView({
               className="btn-secondary flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
             >
               <UploadSimple size={14} aria-hidden="true" />
-              <span>Import JSON</span>
+              <span>{tx("Import JSON", "Impor JSON")}</span>
             </button>
             <button
               type="button"
@@ -215,19 +248,24 @@ export function ConfigView({
               className="btn-secondary flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
             >
               <DownloadSimple size={14} aria-hidden="true" />
-              <span>Export JSON</span>
+              <span>{tx("Export JSON", "Ekspor JSON")}</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 onResetAllSettings();
                 setErrorMsg(null);
-                setStatusMsg("All settings restored to recommended defaults for this PC.");
+                setStatusMsg(
+                  tx(
+                    "All settings restored to recommended defaults for this PC.",
+                    "Semua pengaturan dikembalikan ke default rekomendasi untuk PC ini."
+                  )
+                );
               }}
               className="btn-quiet flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
             >
               <ArrowCounterClockwise size={14} aria-hidden="true" />
-              <span>Reset All</span>
+              <span>{tx("Reset All", "Reset Semua")}</span>
             </button>
           </div>
         </div>
@@ -260,6 +298,65 @@ export function ConfigView({
           </p>
         )}
 
+        {/* Language Preference */}
+        <section
+          aria-labelledby="cfg-lang-heading"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-[8px] border p-4"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex items-start gap-2.5">
+            <Globe
+              size={18}
+              aria-hidden="true"
+              className="mt-0.5 shrink-0"
+              style={{ color: "var(--text-secondary)" }}
+            />
+            <div>
+              <h2 id="cfg-lang-heading" className="font-display text-[15px] font-semibold">
+                {tx("Interface Language", "Bahasa Aplikasi")}
+              </h2>
+              <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
+                {tx(
+                  "Switch between English and Bahasa Indonesia immediately without restarting.",
+                  "Ganti antara English dan Bahasa Indonesia secara langsung tanpa restart."
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label={tx("Select language", "Pilih bahasa")}
+            className="grid grid-cols-2 gap-1 rounded-[7px] border p-1"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-subtle)" }}
+          >
+            <button
+              type="button"
+              onClick={() => setLang("en")}
+              aria-pressed={lang === "en"}
+              className="h-8 rounded-[5px] px-3 text-[12px] font-medium transition-colors duration-150"
+              style={{
+                backgroundColor: lang === "en" ? "var(--bg-active)" : "transparent",
+                color: lang === "en" ? "var(--text-primary)" : "var(--text-secondary)",
+              }}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang("id")}
+              aria-pressed={lang === "id"}
+              className="h-8 rounded-[5px] px-3 text-[12px] font-medium transition-colors duration-150"
+              style={{
+                backgroundColor: lang === "id" ? "var(--bg-active)" : "transparent",
+                color: lang === "id" ? "var(--text-primary)" : "var(--text-secondary)",
+              }}
+            >
+              Bahasa Indonesia
+            </button>
+          </div>
+        </section>
+
         {/* Output & Workflow Preferences */}
         <section
           aria-labelledby="cfg-output-heading"
@@ -267,16 +364,19 @@ export function ConfigView({
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
           <h2 id="cfg-output-heading" className="font-display text-[15px] font-semibold">
-            Output & Workflow Defaults
+            {tx("Output & Workflow Defaults", "Default Output & Alur Kerja")}
           </h2>
 
           <div className="flex items-center justify-between gap-4">
             <div>
               <label htmlFor="cfg-autosave" className="block text-[13px] font-medium">
-                Auto-Save Settings
+                {tx("Auto-Save Settings", "Simpan Pengaturan Otomatis")}
               </label>
               <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-                Persist your FPS, codec, flow scale, and encoder preferences between launches.
+                {tx(
+                  "Persist your FPS, codec, flow scale, and encoder preferences between launches.",
+                  "Simpan preferensi FPS, codec, flow scale, dan encoder setiap kali aplikasi ditutup."
+                )}
               </p>
             </div>
             <Switch id="cfg-autosave" checked={autoSave} onCheckedChange={onChangeAutoSave} />
@@ -292,7 +392,7 @@ export function ConfigView({
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Output Naming Template
+                {tx("Output Naming Template", "Format Penamaan File Output")}
               </label>
               <select
                 id="cfg-naming"
@@ -305,7 +405,7 @@ export function ConfigView({
                 <option value="codec_fps">{`{name}_{codec}_{fps}fps`}</option>
               </select>
               <p className="font-mono-tabular mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                Preview: {previewName}
+                {tx("Preview", "Contoh")}: {previewName}
               </p>
             </div>
 
@@ -315,7 +415,7 @@ export function ConfigView({
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                After Render Completes
+                {tx("After Render Completes", "Setelah Render Selesai")}
               </label>
               <select
                 id="cfg-post-action"
@@ -323,8 +423,12 @@ export function ConfigView({
                 onChange={(e) => onChangePostRenderAction(e.target.value as PostRenderAction)}
                 className="motiq-select h-9 w-full rounded-[6px] px-2.5 text-[12px]"
               >
-                <option value="none">Stay in Render Studio</option>
-                <option value="open_folder">Reveal output in Explorer</option>
+                <option value="none">
+                  {tx("Stay in Render Studio", "Tetap di Render Studio")}
+                </option>
+                <option value="open_folder">
+                  {tx("Reveal output in Explorer", "Buka lokasi output di Explorer")}
+                </option>
               </select>
             </div>
           </div>
@@ -335,7 +439,7 @@ export function ConfigView({
               className="mb-1 block text-[12px] font-medium"
               style={{ color: "var(--text-secondary)" }}
             >
-              Default Output Folder
+              {tx("Default Output Folder", "Folder Output Default")}
             </label>
             <div className="flex gap-1.5">
               <input
@@ -343,13 +447,16 @@ export function ConfigView({
                 type="text"
                 value={defaultOutputDir}
                 onChange={(e) => onChangeDefaultOutputDir(e.target.value)}
-                placeholder="Blank = save next to source video"
+                placeholder={tx(
+                  "Blank = save next to source video",
+                  "Kosong = simpan di folder yang sama dengan video sumber"
+                )}
                 className="motiq-input font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] px-2.5 text-[12px]"
               />
               {isTauri && (
                 <button
                   type="button"
-                  aria-label="Choose default output folder"
+                  aria-label={tx("Choose default output folder", "Pilih folder output default")}
                   onClick={async () => {
                     const picked = await pickDirectory();
                     if (picked) onChangeDefaultOutputDir(picked);
@@ -365,12 +472,15 @@ export function ConfigView({
                   onClick={() => onChangeDefaultOutputDir("")}
                   className="btn-quiet h-9 rounded-[6px] px-2.5 text-[12px]"
                 >
-                  Clear
+                  {tx("Clear", "Hapus")}
                 </button>
               )}
             </div>
             <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
-              Existing files are never overwritten; Motiq automatically appends _2, _3, etc.
+              {tx(
+                "Existing files are never overwritten; Motiq automatically appends _2, _3, etc.",
+                "File yang sudah ada tidak pernah ditimpa; Motiq otomatis menambahkan _2, _3, dst."
+              )}
             </p>
           </div>
         </section>
@@ -384,11 +494,13 @@ export function ConfigView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 id="cfg-resume-heading" className="font-display text-[15px] font-semibold">
-                Chunk Resume & Cache
+                {tx("Chunk Resume & Cache", "Resume Chunk & Cache")}
               </h2>
               <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-                Saves progress in chunks for long videos. Cache deletes on finish or automatically
-                after 2 days (48 hours).
+                {tx(
+                  "Saves progress in chunks for long videos. Cache deletes on finish or automatically after 2 days (48 hours).",
+                  "Menyimpan progres per bagian untuk video panjang. Cache otomatis terhapus saat selesai atau setelah 2 hari (48 jam)."
+                )}
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -396,11 +508,15 @@ export function ConfigView({
                 type="button"
                 disabled={cacheBusy}
                 onClick={() => void refreshCacheInfo()}
-                aria-label="Refresh checkpoint cache usage"
+                aria-label={tx("Refresh cache usage", "Muat ulang ukuran cache")}
                 className="btn-quiet flex h-8 items-center gap-1 rounded-[6px] px-2.5 text-[12px] font-medium"
               >
-                <ArrowClockwise size={13} aria-hidden="true" />
-                <span>Refresh</span>
+                <ArrowClockwise
+                  size={13}
+                  aria-hidden="true"
+                  className={cacheBusy ? "animate-spin" : ""}
+                />
+                <span>{tx("Refresh", "Muat Ulang")}</span>
               </button>
               {isTauri && (
                 <button
@@ -418,10 +534,13 @@ export function ConfigView({
           <div className="flex items-center justify-between gap-4">
             <div>
               <label htmlFor="cfg-resume-enabled" className="block text-[13px] font-medium">
-                Enable Chunk Checkpoint / Resume
+                {tx("Enable Chunk Checkpoint / Resume", "Aktifkan Checkpoint / Resume Render")}
               </label>
               <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-                Lets cancelled or interrupted long renders resume without restarting from frame 0.
+                {tx(
+                  "Lets cancelled or interrupted long renders resume without restarting from frame 0.",
+                  "Render panjang yang dibatalkan dapat dilanjutkan lagi tanpa mengulang dari frame 0."
+                )}
               </p>
             </div>
             <Switch
@@ -441,7 +560,7 @@ export function ConfigView({
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Frames per Chunk (Source)
+                {tx("Frames per Chunk (Source)", "Jumlah Frame per Chunk (Sumber)")}
               </label>
               <select
                 id="cfg-chunk-frames"
@@ -450,10 +569,12 @@ export function ConfigView({
                 onChange={(e) => onChangeChunkFrames(Number(e.target.value) || 300)}
                 className="motiq-select font-mono-tabular h-9 w-full rounded-[6px] px-2.5 text-[12px]"
               >
-                <option value="150">150 frames (~5s at 30fps)</option>
-                <option value="300">300 frames (~10s at 30fps - Default)</option>
-                <option value="600">600 frames (~20s at 30fps)</option>
-                <option value="1000">1000 frames (~33s at 30fps)</option>
+                <option value="150">150 frames (~5s @ 30fps)</option>
+                <option value="300">
+                  300 frames (~10s @ 30fps - {tx("Default", "Bawaan")})
+                </option>
+                <option value="600">600 frames (~20s @ 30fps)</option>
+                <option value="1000">1000 frames (~33s @ 30fps)</option>
               </select>
             </div>
 
@@ -463,15 +584,19 @@ export function ConfigView({
                   className="mb-1 block text-[12px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Unfinished Cache Usage
+                  {tx("Unfinished Cache Usage", "Penggunaan Cache Render")}
                 </span>
                 <p
                   className="font-mono-tabular text-[12px]"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  {formatCacheBytes(cacheInfo.totalBytes)} across {cacheInfo.jobCount}{" "}
-                  {cacheInfo.jobCount === 1 ? "job" : "jobs"} (max {cacheInfo.maxAgeHours}h / 2
-                  days)
+                  {cacheBusy
+                    ? tx("Calculating...", "Menghitung...")
+                    : `${formatCacheBytes(cacheInfo.totalBytes)} (${cacheInfo.jobCount} ${
+                        cacheInfo.jobCount === 1
+                          ? tx("job", "tugas")
+                          : tx("jobs", "tugas")
+                      } · ${tx("max", "maks")} ${cacheInfo.maxAgeHours}h / 2 ${tx("days", "hari")})`}
                 </p>
               </div>
               <button
@@ -484,7 +609,10 @@ export function ConfigView({
                     const res = await clearResumeCache();
                     await refreshCacheInfo();
                     setStatusMsg(
-                      `Cleared ${res.removedJobs} cached job(s) (${formatCacheBytes(res.freedBytes)} freed).`
+                      tx(
+                        `Cleared ${res.removedJobs} cached job(s) (${formatCacheBytes(res.freedBytes)} freed).`,
+                        `Berhasil membersihkan ${res.removedJobs} cache render (${formatCacheBytes(res.freedBytes)} dibebaskan).`
+                      )
                     );
                   } catch (err) {
                     setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -495,7 +623,7 @@ export function ConfigView({
                 className="btn-secondary flex h-9 w-fit items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium disabled:opacity-45"
               >
                 <Trash size={13} aria-hidden="true" />
-                <span>Clear Render Cache</span>
+                <span>{tx("Clear Render Cache", "Hapus Cache Render")}</span>
               </button>
             </div>
           </div>
@@ -509,15 +637,19 @@ export function ConfigView({
                 className="mb-1 block text-[12px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Clip Cutter Preview Cache
+                {tx("Preview & Session Cache", "Cache Preview & Sesi")}
               </span>
               <p
                 className="font-mono-tabular text-[12px]"
                 style={{ color: "var(--text-primary)" }}
               >
-                {formatCacheBytes(proxyCacheInfo.totalBytes)} across {proxyCacheInfo.fileCount}{" "}
-                {proxyCacheInfo.fileCount === 1 ? "file" : "files"} (auto-deletes after{" "}
-                {proxyCacheInfo.maxAgeHours}h / 2 days unused · 8 GB cap)
+                {cacheBusy
+                  ? tx("Calculating...", "Menghitung...")
+                  : `${formatCacheBytes(proxyCacheInfo.totalBytes)} (${proxyCacheInfo.fileCount} ${
+                      proxyCacheInfo.fileCount === 1 ? "file" : tx("files", "file")
+                    } · ${tx("auto-deletes after", "hapus otomatis setelah")} ${
+                      proxyCacheInfo.maxAgeHours
+                    }h / 2 ${tx("days", "hari")} · 8 GB cap)`}
               </p>
             </div>
             <button
@@ -530,7 +662,10 @@ export function ConfigView({
                   const freed = await clearProxyCache();
                   await refreshCacheInfo();
                   setStatusMsg(
-                    `Cleared Clip Cutter preview cache (${formatCacheBytes(freed)} freed).`
+                    tx(
+                      `Cleared preview cache (${formatCacheBytes(freed)} freed).`,
+                      `Cache preview berhasil dibersihkan (${formatCacheBytes(freed)} dibebaskan).`
+                    )
                   );
                 } catch (err) {
                   setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -541,7 +676,7 @@ export function ConfigView({
               className="btn-secondary flex h-9 w-fit items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium disabled:opacity-45"
             >
               <Trash size={13} aria-hidden="true" />
-              <span>Clear Cutter Cache</span>
+              <span>{tx("Clear Preview Cache", "Hapus Cache Preview")}</span>
             </button>
           </div>
         </section>
@@ -555,17 +690,21 @@ export function ConfigView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 id="cfg-updates-heading" className="font-display text-[15px] font-semibold">
-                Software Updates
+                {tx("Software Updates", "Pembaruan Aplikasi")}
               </h2>
               <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                Installed version{" "}
+                {tx("Installed version", "Versi terpasang")}{" "}
                 <span
                   className="font-mono-tabular font-medium"
                   style={{ color: "var(--text-primary)" }}
                 >
                   Motiq v{appVersion}
                 </span>
-                . Checks official GitHub Releases without downloading files in the background.
+                .{" "}
+                {tx(
+                  "Checks official GitHub Releases without downloading files in the background.",
+                  "Memeriksa GitHub Releases resmi tanpa mengunduh file di latar belakang."
+                )}
               </p>
             </div>
 
@@ -581,19 +720,19 @@ export function ConfigView({
                   aria-hidden="true"
                   className={updateChecking ? "animate-spin" : ""}
                 />
-                <span>{updateChecking ? "Checking..." : "Check for Updates"}</span>
+                <span>
+                  {updateChecking
+                    ? tx("Checking...", "Memeriksa...")
+                    : tx("Check for Updates", "Cek Update")}
+                </span>
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  onOpenExternalUrl(
-                    updateInfo?.releaseUrl || "https://github.com/EmFaisal-code/Motiq/releases"
-                  )
-                }
+                onClick={() => onOpenExternalUrl(updateInfo?.releaseUrl || MOTIQ_RELEASES_URL)}
                 className="btn-quiet flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
               >
                 <ArrowSquareOut size={14} aria-hidden="true" />
-                <span>Releases Page</span>
+                <span>{tx("Releases Page", "Halaman Rilis")}</span>
               </button>
             </div>
           </div>
@@ -626,22 +765,31 @@ export function ConfigView({
                 {updateInfo.updateAvailable ? (
                   <>
                     <p className="font-medium" style={{ color: "var(--text-primary)" }}>
-                      Update available: Motiq v{updateInfo.latestVersion}
+                      {tx(
+                        `Update available: Motiq v${updateInfo.latestVersion}`,
+                        `Update tersedia: Motiq v${updateInfo.latestVersion}`
+                      )}
                     </p>
                     <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      Current version v{updateInfo.currentVersion}. Download the installer or
-                      portable package from GitHub Releases.
+                      {tx(
+                        `Current version v${updateInfo.currentVersion}. Download the installer or portable package from GitHub Releases.`,
+                        `Versi saat ini v${updateInfo.currentVersion}. Unduh installer atau paket portable dari GitHub Releases.`
+                      )}
                     </p>
                   </>
                 ) : updateInfo.noReleasesYet ? (
                   <p style={{ color: "var(--text-secondary)" }}>
-                    Running Motiq v{updateInfo.currentVersion}. No newer GitHub Release is published
-                    yet.
+                    {tx(
+                      `Running Motiq v${updateInfo.currentVersion}. No newer GitHub Release is published yet.`,
+                      `Menjalankan Motiq v${updateInfo.currentVersion}. Belum ada rilis GitHub yang lebih baru.`
+                    )}
                   </p>
                 ) : (
                   <p style={{ color: "var(--status-ready)" }}>
-                    Motiq v{updateInfo.currentVersion} is up to date (latest release v
-                    {updateInfo.latestVersion}).
+                    {tx(
+                      `Motiq v${updateInfo.currentVersion} is up to date (latest release v${updateInfo.latestVersion}).`,
+                      `Motiq v${updateInfo.currentVersion} sudah versi terbaru (rilis terakhir v${updateInfo.latestVersion}).`
+                    )}
                   </p>
                 )}
               </div>
@@ -661,8 +809,8 @@ export function ConfigView({
                   <DownloadSimple size={14} aria-hidden="true" />
                   <span>
                     {updateInfo.installerUrl
-                      ? `Download v${updateInfo.latestVersion}`
-                      : "Open Release"}
+                      ? `${tx("Download", "Unduh")} v${updateInfo.latestVersion}`
+                      : tx("Open Release", "Buka Rilis")}
                   </span>
                 </button>
               )}
@@ -674,20 +822,98 @@ export function ConfigView({
             style={{ borderColor: "var(--border-subtle)" }}
           >
             <div>
-              <span className="block text-[13px] font-medium">
-                Check for updates automatically on launch
-              </span>
+              <label htmlFor="cfg-auto-check-updates" className="block text-[13px] font-medium">
+                {tx(
+                  "Check for updates automatically on launch",
+                  "Cek update otomatis saat aplikasi dibuka"
+                )}
+              </label>
               <span className="block text-[11px]" style={{ color: "var(--text-muted)" }}>
-                Quietly checks GitHub Releases on startup and shows a dismissible banner only when a
-                newer version is available.
+                {tx(
+                  "Quietly checks GitHub Releases on startup and shows a dismissible banner only when a newer version is available.",
+                  "Memeriksa GitHub Releases secara senyap saat startup dan menampilkan banner hanya jika ada versi baru."
+                )}
               </span>
             </div>
             <Switch
               id="cfg-auto-check-updates"
               checked={autoCheckUpdates}
               onCheckedChange={onChangeAutoCheckUpdates}
-              aria-label="Check for updates automatically on launch"
+              ariaLabel={tx(
+                "Check for updates automatically on launch",
+                "Cek update otomatis saat aplikasi dibuka"
+              )}
             />
+          </div>
+        </section>
+
+        {/* About & Creator */}
+        <section
+          aria-labelledby="cfg-creator-heading"
+          className="flex flex-col gap-4 rounded-[8px] border p-4"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="/motiq-icon.png"
+                alt=""
+                width={34}
+                height={34}
+                className="h-[34px] w-[34px] shrink-0 rounded-[7px] object-contain"
+                aria-hidden="true"
+              />
+              <div>
+                <h2 id="cfg-creator-heading" className="font-display text-[15px] font-semibold">
+                  Motiq v{appVersion}
+                </h2>
+                <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                  {tx("Created by", "Dibuat oleh")}{" "}
+                  <strong className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                    {CREATOR_NAME}
+                  </strong>{" "}
+                  ·{" "}
+                  {tx(
+                    "Rust + Vulkan AI Video Frame Interpolation, Clip Cutter, Scene Split & Detect Frame.",
+                    "Aplikasi Rust + Vulkan untuk AI Frame Interpolation, Clip Cutter, Scene Split & Detect Frame."
+                  )}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center gap-2 border-t pt-3.5"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <button
+              type="button"
+              onClick={() => onOpenExternalUrl(CREATOR_TIKTOK_URL)}
+              className="btn-secondary flex h-9 items-center gap-2 rounded-[6px] px-3.5 text-[12px] font-medium"
+            >
+              <TiktokLogo size={15} aria-hidden="true" />
+              <span>TikTok (@em.n.ef)</span>
+              <ArrowSquareOut size={13} aria-hidden="true" style={{ color: "var(--text-muted)" }} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenExternalUrl(CREATOR_DONATE_URL)}
+              className="btn-primary flex h-9 items-center gap-2 rounded-[6px] px-3.5 text-[12px] font-semibold"
+            >
+              <Heart size={15} weight="fill" aria-hidden="true" />
+              <span>{tx("Donate / Support (SociaBuzz)", "Donasi / Dukung (SociaBuzz)")}</span>
+              <ArrowSquareOut size={13} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenExternalUrl(MOTIQ_GITHUB_URL)}
+              className="btn-quiet flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
+            >
+              <ArrowSquareOut size={14} aria-hidden="true" />
+              <span>GitHub</span>
+            </button>
           </div>
         </section>
 
@@ -700,10 +926,13 @@ export function ConfigView({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 id="cfg-log-heading" className="font-display text-[15px] font-semibold">
-                Session Activity Log
+                {tx("Session Activity Log", "Log Aktivitas Sesi")}
               </h2>
               <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-                Real events recorded during this session (renders, model actions, config changes).
+                {tx(
+                  "Real events recorded during this session (renders, model actions, config changes).",
+                  "Catatan aktivitas selama sesi ini (render, aksi model, perubahan pengaturan)."
+                )}
               </p>
             </div>
             {logs.length > 0 && (
@@ -713,7 +942,7 @@ export function ConfigView({
                 className="btn-quiet flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px]"
               >
                 <Trash size={13} aria-hidden="true" />
-                <span>Clear</span>
+                <span>{tx("Clear", "Bersihkan")}</span>
               </button>
             )}
           </div>
@@ -727,7 +956,10 @@ export function ConfigView({
                 color: "var(--text-muted)",
               }}
             >
-              No activity recorded in this session yet.
+              {tx(
+                "No activity recorded in this session yet.",
+                "Belum ada aktivitas yang tercatat pada sesi ini."
+              )}
             </p>
           ) : (
             <div

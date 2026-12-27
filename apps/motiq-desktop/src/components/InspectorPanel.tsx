@@ -3,6 +3,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { ArrowCounterClockwise, FolderSimple, Play, Square } from "@phosphor-icons/react";
 import { Slider } from "@/components/ui/Slider";
 import { Switch } from "@/components/ui/Switch";
+import { useI18n } from "@/lib/i18n";
 import type {
   AdvancedSubTab,
   AudioMode,
@@ -235,6 +236,7 @@ export function InspectorPanel({
   isTauri,
 }: InspectorPanelProps) {
   const [advTab, setAdvTab] = useState<AdvancedSubTab>("motion");
+  const { tx } = useI18n();
 
   const vfiModels = models.filter((m) => m.kind === "vfi");
   const srModels = models.filter((m) => m.kind === "sr");
@@ -279,7 +281,11 @@ export function InspectorPanel({
     "Default System GPU";
 
   const qualityLabel =
-    qualityBalance <= 0 ? "Fast" : qualityBalance === 1 ? "Balanced" : "High Quality";
+    qualityBalance <= 0
+      ? tx("Fast", "Cepat")
+      : qualityBalance === 1
+        ? tx("Balanced", "Seimbang")
+        : tx("High Quality", "Kualitas Tinggi");
   const qualityMeta =
     qualityBalance <= 0
       ? "v4.25 Lite / 25% flow / CRF 19"
@@ -310,7 +316,7 @@ export function InspectorPanel({
             className="text-[11px] font-semibold tracking-[0.06em] uppercase"
             style={{ color: "var(--text-secondary)" }}
           >
-            Settings
+            {tx("Settings", "Pengaturan")}
           </span>
 
           <Tabs.List
@@ -329,7 +335,7 @@ export function InspectorPanel({
                 color: mode === "basic" ? "var(--text-primary)" : "var(--text-secondary)",
               }}
             >
-              Basic
+              {tx("Basic", "Dasar")}
             </Tabs.Trigger>
             <Tabs.Trigger
               value="advanced"
@@ -339,7 +345,7 @@ export function InspectorPanel({
                 color: mode === "advanced" ? "var(--text-primary)" : "var(--text-secondary)",
               }}
             >
-              Advanced
+              {tx("Advanced", "Lanjutan")}
             </Tabs.Trigger>
           </Tabs.List>
         </div>
@@ -359,7 +365,7 @@ export function InspectorPanel({
                 className="text-[12px] font-medium"
                 style={{ color: "var(--text-primary)" }}
               >
-                Per-Video Settings
+                {tx("Per-Video Settings", "Pengaturan Per-Video")}
               </label>
               {selectedHasOverrides && (
                 <button
@@ -368,7 +374,7 @@ export function InspectorPanel({
                   className="text-[11px] font-medium underline underline-offset-2"
                   style={{ color: "var(--accent-highlight)" }}
                 >
-                  Use Shared
+                  {tx("Use Shared", "Pakai Bersama")}
                 </button>
               )}
             </div>
@@ -378,8 +384,8 @@ export function InspectorPanel({
               title={perVideoMode && selectedItemName ? selectedItemName : undefined}
             >
               {perVideoMode && selectedItemName
-                ? `Editing: ${selectedItemName}`
-                : "All videos share these settings"}
+                ? `${tx("Editing", "Mengatur")}: ${selectedItemName}`
+                : tx("All videos share these settings", "Semua video memakai pengaturan ini")}
             </p>
           </div>
           <Switch
@@ -401,7 +407,7 @@ export function InspectorPanel({
                   className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Quality Mode
+                  {tx("Quality Mode", "Mode Kualitas")}
                 </h2>
                 <span
                   className="font-mono-tabular text-[11px] font-medium"
@@ -421,9 +427,9 @@ export function InspectorPanel({
                 }}
               >
                 {[
-                  { level: 0, label: "Fast" },
-                  { level: 1, label: "Balanced" },
-                  { level: 2, label: "High" },
+                  { level: 0, label: tx("Fast", "Cepat") },
+                  { level: 1, label: tx("Balanced", "Seimbang") },
+                  { level: 2, label: tx("High", "Tinggi") },
                 ].map((tier) => {
                   const active = qualityBalance === tier.level;
                   return (
@@ -471,7 +477,7 @@ export function InspectorPanel({
                   className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Processing Pace
+                  {tx("Processing Pace", "Kecepatan Proses")}
                 </span>
                 <span
                   className="font-mono-tabular text-[11px] font-medium"
@@ -479,7 +485,7 @@ export function InspectorPanel({
                     color: gpuCpuOverlap ? "var(--accent-highlight)" : "var(--text-secondary)",
                   }}
                 >
-                  {gpuCpuOverlap ? "Max Speed" : "Relaxed"}
+                  {gpuCpuOverlap ? tx("Max Speed", "Maksimal") : tx("Relaxed", "Santai")}
                 </span>
               </div>
 
@@ -493,8 +499,8 @@ export function InspectorPanel({
                 }}
               >
                 {[
-                  { value: false, label: "Relaxed" },
-                  { value: true, label: "Max Speed" },
+                  { value: false, label: tx("Relaxed", "Santai") },
+                  { value: true, label: tx("Max Speed", "Maksimal") },
                 ].map((opt) => {
                   const active = gpuCpuOverlap === opt.value;
                   return (
@@ -1867,7 +1873,9 @@ export function InspectorPanel({
               className="mb-1 block text-[12px] font-medium"
               style={{ color: "var(--text-secondary)" }}
             >
-              {outputImageSequence ? "Output Folder (Image Sequence)" : "Output File"}
+              {outputImageSequence
+                ? tx("Output Folder (Image Sequence)", "Folder Output (Urutan Gambar)")
+                : tx("Output File", "File Output")}
             </label>
             <div className="flex gap-1.5">
               <input
@@ -1877,8 +1885,8 @@ export function InspectorPanel({
                 onChange={(e) => onChangeOutputPath(e.target.value)}
                 placeholder={
                   outputImageSequence
-                    ? "Choose output directory for frames"
-                    : "Choose output path (.mp4 / .mkv / .mov)"
+                    ? tx("Choose output directory for frames", "Pilih folder output untuk frame")
+                    : tx("Choose output path (.mp4 / .mkv / .mov)", "Pilih lokasi output (.mp4 / .mkv / .mov)")
                 }
                 className="font-mono-tabular h-9 min-w-0 flex-1 rounded-[6px] border px-2.5 text-[12px]"
                 style={{
@@ -1931,7 +1939,7 @@ export function InspectorPanel({
               }}
             >
               <Square size={15} weight="fill" aria-hidden="true" />
-              <span>Stop Render</span>
+              <span>{tx("Stop Render", "Hentikan Render")}</span>
             </button>
           ) : (
             <button
@@ -1941,7 +1949,9 @@ export function InspectorPanel({
             >
               <Play size={16} weight="fill" aria-hidden="true" />
               <span>
-                {queuedCount > 1 ? `Start Queue (${queuedCount} Videos)` : "Start Render"}
+                {queuedCount > 1
+                  ? tx(`Start Queue (${queuedCount} Videos)`, `Mulai Antrean (${queuedCount} Video)`)
+                  : tx("Start Render", "Mulai Render")}
               </span>
             </button>
           )}

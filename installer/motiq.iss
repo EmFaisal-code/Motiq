@@ -2,7 +2,7 @@
 
 #define MyAppName "Motiq"
 #define MyAppVersion "1.3.0"
-#define MyAppPublisher "Motiq Studio"
+#define MyAppPublisher "Em Faisal"
 #define MyAppURL "https://github.com/EmFaisal-code/Motiq"
 #define MyAppExeName "motiq-desktop.exe"
 #define SourceDir "..\dist\Motiq-v1.3.0-win64"

@@ -27,6 +27,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { Switch } from "@/components/ui/Switch";
+import { useI18n } from "@/lib/i18n";
 import {
   cancelDetectExport,
   cancelDetectScan,
@@ -724,6 +725,7 @@ export function DetectFrameView({
   onLog,
   isTauri,
 }: DetectFrameViewProps) {
+  const { tx } = useI18n();
   const [batchItems, setBatchItems] = useState<DetectBatchItem[]>([]);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
 
@@ -2296,10 +2298,10 @@ export function DetectFrameView({
                 className="text-[11px] font-semibold tracking-[0.06em] uppercase"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Detection Rules
+                {tx("Detection Rules", "Aturan Deteksi")}
               </h2>
               <span className="font-mono-tabular text-[10px]" style={{ color: "var(--text-muted)" }}>
-                Instant update
+                {tx("Instant update", "Update instan")}
               </span>
             </div>
 
@@ -2339,8 +2341,14 @@ export function DetectFrameView({
               </div>
               <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
                 {contentProfile === "anime_2d"
-                  ? "Focuses on body, head, and cloth motion; filters lip-flap, held cel pans, and glow flicker."
-                  : "Frozen 3D / CGI rules for games, trailers, and live-action footage."}
+                  ? tx(
+                      "Focuses on body, head, and cloth motion; filters lip-flap, held cel pans, and glow flicker.",
+                      "Fokus pada gerak tubuh, kepala & rambut/baju; menyaring gerak mulut, pan kamera, dan flicker cahaya."
+                    )
+                  : tx(
+                      "Frozen 3D / CGI rules for games, trailers, and live-action footage.",
+                      "Aturan 3D / CGI untuk game, trailer, dan video live-action."
+                    )}
               </p>
             </div>
 
@@ -2355,9 +2363,9 @@ export function DetectFrameView({
             >
               {(
                 [
-                  { id: "strict", label: "Strict" },
-                  { id: "balanced", label: "Balanced" },
-                  { id: "sensitive", label: "Aggressive" },
+                  { id: "strict", label: tx("Strict", "Ketat") },
+                  { id: "balanced", label: tx("Balanced", "Seimbang") },
+                  { id: "sensitive", label: tx("Aggressive", "Agresif") },
                 ] as Array<{ id: SensitivityPreset; label: string }>
               ).map((opt) => {
                 const active = sensitivity === opt.id;
@@ -2384,10 +2392,13 @@ export function DetectFrameView({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <label htmlFor="det-ignore-micro" className="block text-[12px] font-medium">
-                      Ignore Lip-Flap &amp; Micro-Motion
+                      {tx("Ignore Lip-Flap & Micro-Motion", "Abaikan Gerak Mulut & Gerak Mikro")}
                     </label>
                     <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      Flags mouth-only and tiny blinks; keeps body, close-up face, and idle hair/cloth.
+                      {tx(
+                        "Flags mouth-only and tiny blinks; keeps body, close-up face, and idle hair/cloth.",
+                        "Tandai gerak mulut/kedip kecil sebagai deadframe; tetap jaga gerak tubuh, close-up wajah & rambut/baju."
+                      )}
                     </p>
                   </div>
                   <Switch
@@ -2400,10 +2411,13 @@ export function DetectFrameView({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <label htmlFor="det-ignore-sub" className="block text-[12px] font-medium">
-                      Ignore Subtitle Text Band
+                      {tx("Ignore Subtitle Text Band", "Abaikan Area Teks Subtitle")}
                     </label>
                     <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      Ignores bottom hardsub changes when character pose is still.
+                      {tx(
+                        "Ignores bottom hardsub changes when character pose is still.",
+                        "Abaikan teks hardsub di bawah saat pose karakter sedang diam."
+                      )}
                     </p>
                   </div>
                   <Switch
@@ -2418,10 +2432,13 @@ export function DetectFrameView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="det-ignore-cam" className="block text-[12px] font-medium">
-                  Keep Camera-Only Motion
+                  {tx("Keep Camera-Only Motion", "Pertahankan Gerak Kamera Saja")}
                 </label>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Camera pans/zooms while character is still ({stats.camera} frames).
+                  {tx(
+                    `Camera pans/zooms while character is still (${stats.camera} frames).`,
+                    `Kamera bergeser/zoom saat karakter diam (${stats.camera} frame).`
+                  )}
                 </p>
               </div>
               <Switch
@@ -2434,10 +2451,13 @@ export function DetectFrameView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="det-ignore-light" className="block text-[12px] font-medium">
-                  Keep Sudden Light / Flash
+                  {tx("Keep Sudden Light / Flash", "Pertahankan Cahaya / Flash Mendadak")}
                 </label>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Lighting or flash changed while pose stayed still ({stats.light} frames).
+                  {tx(
+                    `Lighting or flash changed while pose stayed still (${stats.light} frames).`,
+                    `Cahaya atau flash berubah saat pose tetap diam (${stats.light} frame).`
+                  )}
                 </p>
               </div>
               <Switch

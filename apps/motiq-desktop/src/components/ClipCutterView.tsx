@@ -23,6 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import { Slider } from "@/components/ui/Slider";
 import { Switch } from "@/components/ui/Switch";
+import { useI18n } from "@/lib/i18n";
 import {
   cancelCutterPrepare,
   exportCutterClip,
@@ -99,6 +100,7 @@ export function ClipCutterView({
   onLog,
   isTauri,
 }: ClipCutterViewProps) {
+  const { tx } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -1545,7 +1547,7 @@ export function ClipCutterView({
               className="btn-secondary flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium"
             >
               <FolderOpen size={14} aria-hidden="true" />
-              <span>{mediaInfo ? "Switch Video" : "Open Video"}</span>
+              <span>{mediaInfo ? tx("Switch Video", "Ganti Video") : tx("Open Video", "Buka Video")}</span>
             </button>
           </div>
         </div>
@@ -1643,12 +1645,18 @@ export function ClipCutterView({
             <div className="flex flex-col items-center px-6 py-10 text-center">
               <FilmStrip size={36} style={{ color: "var(--text-muted)" }} aria-hidden="true" />
               <h2 className="font-display mt-3 text-[16px] font-semibold" style={{ color: "#e4e8ee" }}>
-                Drop or open a video to cut fast clips
+                {tx("Drop or open a video to cut fast clips", "Seret atau buka video untuk potong klip cepat")}
               </h2>
               <p className="mt-1.5 max-w-md text-[12px]" style={{ color: "var(--text-muted)" }}>
                 {mpvAvailable
-                  ? "Powered by native libmpv GPU: MKV, ProRes 10-bit, HEVC 10-bit, and 4K60 VP9 open in under a second with instant frame-stepping. Use Q (In), E (Out), and Space (Save Cut)."
-                  : "MP4/WebM play instantly; MKV/MOV H.264/VP9 stream-copy remux in seconds. ProRes or 10-bit files build a fast proxy. Use Q (In), E (Out), and Space (Save Cut)."}
+                  ? tx(
+                      "Powered by native libmpv GPU: MKV, ProRes 10-bit, HEVC 10-bit, and 4K60 VP9 open in under a second with instant frame-stepping. Use Q (In), E (Out), and Space (Save Cut).",
+                      "Ditenagai libmpv GPU: MKV, ProRes 10-bit, HEVC 10-bit, dan 4K60 terbuka dalam <1 detik dengan geser 1 frame instan. Pakai Q (In), E (Out), dan Spasi (Simpan Klip)."
+                    )
+                  : tx(
+                      "MP4/WebM play instantly; MKV/MOV H.264/VP9 stream-copy remux in seconds. ProRes or 10-bit files build a fast proxy. Use Q (In), E (Out), and Space (Save Cut).",
+                      "MP4/WebM langsung putar; MKV/MOV diremux cepat. Gunakan Q (In), E (Out), dan Spasi (Simpan Klip)."
+                    )}
               </p>
               <button
                 type="button"
@@ -1656,7 +1664,7 @@ export function ClipCutterView({
                 className="btn-primary mt-5 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
               >
                 <FolderOpen size={16} aria-hidden="true" />
-                <span>Open Source Video</span>
+                <span>{tx("Open Source Video", "Buka Video Sumber")}</span>
               </button>
             </div>
           ) : mpvActive ? (
