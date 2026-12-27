@@ -603,6 +603,29 @@ export interface DetectFrameEntry {
   hotBlocks: DetectHotBlock[];
 }
 
+export interface DetectRoi {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DetectRoiRequest {
+  sourcePath: string;
+  startSec?: number | null;
+  totalFrames: number;
+  sourceFps: number;
+  width: number;
+  height: number;
+  roi: DetectRoi | null;
+}
+
+export interface DetectRoiResult {
+  frames: DetectFrameEntry[];
+  roi: DetectRoi | null;
+  elapsedMs: number;
+}
+
 export interface DetectScanRequest {
   sourcePath: string;
   startSec?: number | null;
@@ -637,6 +660,7 @@ export interface DetectScanResult {
   previewBaseUrl: string;
   previewCount: number;
   elapsedMs: number;
+  roi?: DetectRoi | null;
   frames: DetectFrameEntry[];
 }
 

@@ -986,6 +986,28 @@ fn decode_scan_chunk_with_thumbs(
             last_err = "Failed to capture FFmpeg stdout".to_string();
             continue;
         };
+        let stderr_handle = {
+            let stderr_pipe = child.stderr.take();
+            thread::spawn(move || {
+                let Some(mut s) = stderr_pipe else {
+                    return String::new();
+                };
+                let mut cap = Vec::with_capacity(2048);
+                let mut tmp = [0u8; 4096];
+                loop {
+                    match s.read(&mut tmp) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if cap.len() < 16 * 1024 {
+                                let keep = n.min(16 * 1024 - cap.len());
+                                cap.extend_from_slice(&tmp[..keep]);
+                            }
+                        }
+                    }
+                }
+                String::from_utf8_lossy(&cap).trim().to_string()
+            })
+        };
 
         let mut reader = BufReader::with_capacity(SCENE_NV12_BYTES * 8, stdout);
         let mut buf = vec![0u8; SCENE_NV12_BYTES];
@@ -1144,7 +1166,8 @@ fn decode_scan_chunk_with_thumbs(
 
         flush_shot_thumb(&mut shot_early, &mut shot_mid, &mut saved_thumbs);
 
-        let out = child.wait_with_output();
+        let _ = child.wait();
+        let stderr_str = stderr_handle.join().unwrap_or_default();
         let mut metrics = analyzer.into_metrics();
         if !metrics.is_empty() {
             // Trim strictly to `[chunk.write_start_frame ..= chunk.write_end_frame]`
@@ -1170,10 +1193,6 @@ fn decode_scan_chunk_with_thumbs(
             return Ok((metrics, saved_thumbs, chunk_ai_rgb));
         }
 
-        let stderr_str = out
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
-            .unwrap_or_default();
         last_err = if stderr_str.is_empty() {
             format!(
                 "Decoder ({attempt_mode:?}) produced 0 frames for chunk {}",

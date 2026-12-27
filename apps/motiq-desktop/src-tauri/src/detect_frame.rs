@@ -48,6 +48,55 @@ pub fn cancel_scan() {
     DETECT_GEN.fetch_add(1, Ordering::AcqRel);
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectRoi {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl DetectRoi {
+    fn sanitized(self) -> Option<Self> {
+        if !self.x.is_finite()
+            || !self.y.is_finite()
+            || !self.width.is_finite()
+            || !self.height.is_finite()
+        {
+            return None;
+        }
+        let x = self.x.clamp(0.0, 0.96);
+        let y = self.y.clamp(0.0, 0.96);
+        let width = self.width.clamp(0.0, 1.0 - x);
+        let height = self.height.clamp(0.0, 1.0 - y);
+        if width < 0.04 || height < 0.04 {
+            return None;
+        }
+        Some(Self { x, y, width, height })
+    }
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectRoiRequest {
+    pub source_path: String,
+    pub start_sec: Option<f64>,
+    pub total_frames: u32,
+    pub source_fps: f64,
+    pub width: u32,
+    pub height: u32,
+    pub roi: Option<DetectRoi>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectRoiResult {
+    pub frames: Vec<DetectFrameEntry>,
+    pub roi: Option<DetectRoi>,
+    pub elapsed_ms: u64,
+}
+
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectScanRequest {
@@ -173,6 +222,7 @@ pub struct DetectScanResult {
     pub preview_base_url: String,
     pub preview_count: u32,
     pub elapsed_ms: u64,
+    pub roi: Option<DetectRoi>,
     pub frames: Vec<DetectFrameEntry>,
 }
 
@@ -290,6 +340,32 @@ fn new_session_id() -> String {
     format!("{:x}_{seq}", nanos & 0xffff_ffff_ffff)
 }
 
+/// Drains a child process's `stderr` on a background thread so Windows' 4 KB anonymous pipe
+/// buffer can never fill and deadlock FFmpeg when containers emit repeated muxer warnings.
+fn spawn_stderr_drain(
+    stderr: Option<std::process::ChildStderr>,
+) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let Some(mut pipe) = stderr else {
+            return String::new();
+        };
+        let mut captured = Vec::with_capacity(4096);
+        let mut chunk = [0u8; 4096];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if captured.len() < 16 * 1024 {
+                        let keep = n.min(16 * 1024 - captured.len());
+                        captured.extend_from_slice(&chunk[..keep]);
+                    }
+                }
+            }
+        }
+        String::from_utf8_lossy(&captured).trim().to_string()
+    })
+}
+
 fn sanitize_color_args(color: &ColorMetadata) -> Vec<String> {
     let mut args = Vec::new();
     let cs = color.color_space.as_deref().unwrap_or("bt709");
@@ -401,27 +477,35 @@ pub fn scan_detect_frames(
     });
 
     // Single-pass FFmpeg decode with split filter:
-    //   [v_an] -> 320x180 rgb24 piped to stdout for Rust vision analysis
-    //   [v_pv] -> <=720p JPEG sequence f_%06d.jpg (capped at max_preview frames for fast disk usage)
+    //   [out_a] -> 480x270 rgb24 piped to stdout for Rust vision analysis
+    //   [out_p] -> <=720p JPEG sequence f_%06d.jpg (capped at preview_cap frames for fast disk usage)
+    // CRITICAL:
+    //   1) `setpts=N/FRAME_RATE/TB` before `split=2` assigns strictly monotonic frame PTS so
+    //      1ms-timebase Matroska (.mkv) 23.976fps files never emit "non monotonically increasing
+    //      dts" errors on every 3rd frame (which previously filled Windows' 4 KB stderr pipe and
+    //      deadlocked/truncated FFmpeg mid-clip!).
+    //   2) Per-output options (`-fps_mode passthrough`, `-t`, `-frames:v`) MUST be passed to BOTH
+    //      outputs so Output 2 never leaks past `-t` or duplicates frame 0 on non-zero edit lists.
+    //   3) `format=yuvj420p` converts 10-bit H.264 cleanly for the MJPEG encoder.
     let mut cmd = silent_command(&ffmpeg_bin);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     if start_sec > 0.0001 {
         cmd.args(["-ss", &format!("{start_sec:.6}")]);
     }
     cmd.arg("-i").arg(&src);
-    if exact_frames.is_none() && span_dur > 0.02 && req.end_sec.is_some() {
-        cmd.args(["-t", &format!("{span_dur:.6}")]);
-    }
-    cmd.args(["-fps_mode", "passthrough"]);
 
+    let use_duration_cap = exact_frames.is_none() && span_dur > 0.02 && req.end_sec.is_some();
+    let span_dur_str = format!("{span_dur:.6}");
     let preview_pattern = session_dir.join("f_%06d.jpg");
     let preview_cap = exact_frames.map_or(max_preview, |n| n.min(max_preview));
     let filter = format!(
-        "[0:v:0]split=2[va][vp];[va]scale={ANALYSIS_W}:{ANALYSIS_H}:flags=bilinear,format=rgb24[out_a];[vp]scale=-2:'min(720,ih)':flags=fast_bilinear[out_p]"
+        "[0:v:0]setpts=N/FRAME_RATE/TB,split=2[va][vp];[va]scale={ANALYSIS_W}:{ANALYSIS_H}:flags=bilinear,format=rgb24[out_a];[vp]scale=-2:'min(720,ih)':flags=fast_bilinear,format=yuvj420p[out_p]"
     );
-    cmd.args(["-filter_complex", &filter, "-map", "[out_a]"]);
+    cmd.args(["-filter_complex", &filter, "-map", "[out_a]", "-fps_mode", "passthrough"]);
     if let Some(n) = exact_frames {
         cmd.args(["-frames:v", &n.to_string()]);
+    } else if use_duration_cap {
+        cmd.args(["-t", &span_dur_str]);
     }
     cmd.args([
         "-f",
@@ -429,24 +513,21 @@ pub fn scan_detect_frames(
         "-pix_fmt",
         "rgb24",
         "pipe:1",
-        // Output 2: exact-frame JPEG previews (capped at preview_cap).
-        // CRITICAL: `-fps_mode passthrough` is a per-output option in FFmpeg and MUST be repeated
-        // here; otherwise MP4s with non-zero start PTS (e.g. 0.041s B-frame edit lists) fall back
-        // to CFR, duplicate frame 0, and shift every preview JPEG by +1 frame vs telemetry!
+        // Output 2: exact-frame JPEG previews (capped at preview_cap & same duration cap).
         "-map",
         "[out_p]",
         "-fps_mode",
         "passthrough",
         "-frames:v",
         &preview_cap.to_string(),
-        "-q:v",
-        "5",
-        "-start_number",
-        "0",
-    ])
-    .arg(&preview_pattern)
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
+    ]);
+    if use_duration_cap {
+        cmd.args(["-t", &span_dur_str]);
+    }
+    cmd.args(["-q:v", "5", "-start_number", "0"])
+        .arg(&preview_pattern)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
     let mut child = cmd
         .spawn()
@@ -455,6 +536,7 @@ pub fn scan_detect_frames(
         .stdout
         .take()
         .ok_or_else(|| "Failed to capture FFmpeg analysis stream".to_string())?;
+    let stderr_handle = spawn_stderr_drain(child.stderr.take());
     let mut reader = BufReader::with_capacity(ANALYSIS_W * ANALYSIS_H * 3 * 4, stdout);
 
     let frame_bytes = ANALYSIS_W * ANALYSIS_H * 3;
@@ -524,17 +606,36 @@ pub fn scan_detect_frames(
         }
     }
 
-    let output = child.wait_with_output();
+    let wait_status = child.wait();
+    let stderr_msg = stderr_handle.join().unwrap_or_default();
+    let exit_ok = wait_status.as_ref().map(|s| s.success()).unwrap_or(false);
+
     if raw_analyses.is_empty() {
-        let stderr_msg = output
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
-            .unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&session_dir);
         return Err(if stderr_msg.is_empty() {
             "No video frames could be decoded from this source.".to_string()
         } else {
             format!("FFmpeg decode failed: {stderr_msg}")
         });
+    }
+
+    if !exit_ok {
+        if let Some(expected_n) = exact_frames {
+            if (raw_analyses.len() as u32) < expected_n {
+                let _ = std::fs::remove_dir_all(&session_dir);
+                return Err(if stderr_msg.is_empty() {
+                    format!(
+                        "FFmpeg exited early after decoding {}/{expected_n} frames.",
+                        raw_analyses.len()
+                    )
+                } else {
+                    format!(
+                        "FFmpeg exited early ({}/{expected_n} frames): {stderr_msg}",
+                        raw_analyses.len()
+                    )
+                });
+            }
+        }
     }
 
     // Bidirectional temporal refinement (`prev <-> curr <-> next`) eliminates gentle-motion
@@ -560,7 +661,24 @@ pub fn scan_detect_frames(
         .collect();
 
     let actual_total = results.len() as u32;
-    let preview_count = actual_total.min(max_preview);
+    let expected_previews = actual_total.min(max_preview);
+    // Verify the highest expected preview JPEG actually exists on disk; if not, report only the
+    // verified contiguous prefix so the UI automatically lazy-extracts any missing preview frame.
+    let preview_count = if expected_previews > 0
+        && session_dir
+            .join(format!("f_{:06}.jpg", expected_previews - 1))
+            .is_file()
+    {
+        expected_previews
+    } else {
+        let mut contiguous = 0u32;
+        while contiguous < expected_previews
+            && session_dir.join(format!("f_{contiguous:06}.jpg")).is_file()
+        {
+            contiguous += 1;
+        }
+        contiguous
+    };
     let actual_dur = f64::from(actual_total) / source_fps;
 
     on_progress(DetectScanProgress {
@@ -589,7 +707,146 @@ pub fn scan_detect_frames(
         preview_base_url,
         preview_count,
         elapsed_ms: t0.elapsed().as_millis() as u64,
+        roi: None,
         frames: results,
+    })
+}
+
+/// Fast (~0.2s) opt-in Subject Focus (ROI) re-analysis for an already-scanned clip.
+/// Reuses existing preview JPEGs on disk (zero preview re-extraction, zero `split=2`) and runs
+/// single-output FFmpeg crop -> scale -> `DeadframeAnalyzer::with_roi_mode(true)` when `roi` is
+/// set, or restores the exact original full-frame analysis when `roi` is `None`.
+pub fn reanalyze_detect_roi(req: DetectRoiRequest) -> Result<DetectRoiResult, String> {
+    let src = PathBuf::from(&req.source_path);
+    if !src.is_file() {
+        return Err(format!("Source video not found: {}", req.source_path));
+    }
+    if req.total_frames == 0 {
+        return Err("Clip has zero frames to analyze.".to_string());
+    }
+
+    let ffmpeg_bin = resolve_ffmpeg_bin();
+    let start_sec = req.start_sec.unwrap_or(0.0).max(0.0);
+    let source_fps = if req.source_fps.is_finite() && req.source_fps > 0.5 && req.source_fps <= 1000.0
+    {
+        req.source_fps
+    } else {
+        24.0
+    };
+    let clean_roi = req.roi.and_then(DetectRoi::sanitized);
+    let src_w = req.width.max(32);
+    let src_h = req.height.max(32);
+
+    let vf = if let Some(r) = clean_roi {
+        let mut cx = ((f64::from(r.x) * f64::from(src_w)).round() as u32).min(src_w - 2);
+        let mut cy = ((f64::from(r.y) * f64::from(src_h)).round() as u32).min(src_h - 2);
+        cx &= !1;
+        cy &= !1;
+        let max_cw = src_w.saturating_sub(cx).max(2);
+        let max_ch = src_h.saturating_sub(cy).max(2);
+        let cw = (((f64::from(r.width) * f64::from(src_w)).round() as u32) & !1)
+            .clamp(32.min(max_cw), max_cw);
+        let ch = (((f64::from(r.height) * f64::from(src_h)).round() as u32) & !1)
+            .clamp(32.min(max_ch), max_ch);
+        format!(
+            "setpts=N/FRAME_RATE/TB,crop={cw}:{ch}:{cx}:{cy},scale={ANALYSIS_W}:{ANALYSIS_H}:flags=bilinear,format=rgb24"
+        )
+    } else {
+        format!("setpts=N/FRAME_RATE/TB,scale={ANALYSIS_W}:{ANALYSIS_H}:flags=bilinear,format=rgb24")
+    };
+
+    let mut cmd = silent_command(&ffmpeg_bin);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+    if start_sec > 0.0001 {
+        cmd.args(["-ss", &format!("{start_sec:.6}")]);
+    }
+    cmd.arg("-i")
+        .arg(&src)
+        .args([
+            "-vf",
+            &vf,
+            "-fps_mode",
+            "passthrough",
+            "-frames:v",
+            &req.total_frames.to_string(),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to spawn FFmpeg for Subject Focus ROI: {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Failed to capture FFmpeg ROI analysis stream".to_string())?;
+    let stderr_handle = spawn_stderr_drain(child.stderr.take());
+    let mut reader = BufReader::with_capacity(ANALYSIS_W * ANALYSIS_H * 3 * 4, stdout);
+
+    let frame_bytes = ANALYSIS_W * ANALYSIS_H * 3;
+    let mut buf = vec![0u8; frame_bytes];
+    let thresholds = DeadframeThresholds::default();
+    let mut analyzer = DeadframeAnalyzer::new(thresholds).with_roi_mode(clean_roi.is_some());
+    let mut raw_analyses: Vec<FrameAnalysis> = Vec::with_capacity(req.total_frames as usize);
+
+    let t0 = Instant::now();
+    let mut frame_idx: u32 = 0;
+    while frame_idx < req.total_frames {
+        let mut read_total = 0usize;
+        while read_total < frame_bytes {
+            match reader.read(&mut buf[read_total..]) {
+                Ok(0) => break,
+                Ok(n) => read_total += n,
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("Error reading ROI frame {frame_idx}: {e}"));
+                }
+            }
+        }
+        if read_total < frame_bytes {
+            break;
+        }
+        let ts = start_sec + f64::from(frame_idx) / source_fps;
+        raw_analyses.push(analyzer.analyze_rgb8(frame_idx, ts, &buf, ANALYSIS_W, ANALYSIS_H));
+        frame_idx += 1;
+    }
+
+    let wait_status = child.wait();
+    let stderr_msg = stderr_handle.join().unwrap_or_default();
+    if raw_analyses.is_empty() {
+        return Err(if stderr_msg.is_empty() {
+            "No frames decoded during Subject Focus ROI analysis.".to_string()
+        } else {
+            format!("FFmpeg ROI decode failed: {stderr_msg}")
+        });
+    }
+    if !wait_status.map(|s| s.success()).unwrap_or(false)
+        && (raw_analyses.len() as u32) < req.total_frames
+    {
+        return Err(if stderr_msg.is_empty() {
+            format!(
+                "FFmpeg ROI decode stopped early ({}/{} frames).",
+                raw_analyses.len(),
+                req.total_frames
+            )
+        } else {
+            format!("FFmpeg ROI decode failed: {stderr_msg}")
+        });
+    }
+
+    refine_bidirectional(&mut raw_analyses, thresholds);
+    let frames = raw_analyses.into_iter().map(DetectFrameEntry::from).collect();
+
+    Ok(DetectRoiResult {
+        frames,
+        roi: clean_roi,
+        elapsed_ms: t0.elapsed().as_millis() as u64,
     })
 }
 
@@ -895,7 +1152,12 @@ pub fn export_cleaned_video(
     dec_cmd.arg("-i").arg(&src);
     dec_cmd.args(["-frames:v", &req.total_frames.to_string()]);
     if resize_active {
-        dec_cmd.args(["-vf", &format!("scale={out_w}:{out_h}:flags=lanczos")]);
+        dec_cmd.args([
+            "-vf",
+            &format!("setpts=N/FRAME_RATE/TB,scale={out_w}:{out_h}:flags=lanczos"),
+        ]);
+    } else {
+        dec_cmd.args(["-vf", "setpts=N/FRAME_RATE/TB"]);
     }
     dec_cmd
         .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
@@ -905,6 +1167,7 @@ pub fn export_cleaned_video(
     let mut dec_child = dec_cmd
         .spawn()
         .map_err(|e| format!("Failed to start FFmpeg decoder: {e}"))?;
+    let dec_stderr_handle = spawn_stderr_drain(dec_child.stderr.take());
     let mut dec_reader = BufReader::with_capacity(
         frame_bytes.min(16 * 1024 * 1024),
         dec_child.stdout.take().unwrap(),
@@ -944,6 +1207,7 @@ pub fn export_cleaned_video(
     let mut enc_child = enc_cmd
         .spawn()
         .map_err(|e| format!("Failed to start FFmpeg encoder: {e}"))?;
+    let enc_stderr_handle = spawn_stderr_drain(enc_child.stderr.take());
     let mut enc_stdin = enc_child.stdin.take().unwrap();
 
     let pool = FramePool::new(desc, frame_bytes * 4)
@@ -1086,13 +1350,14 @@ pub fn export_cleaned_video(
 
     drop(enc_stdin);
     let _ = dec_child.wait();
-    let enc_out = enc_child
-        .wait_with_output()
+    let _ = dec_stderr_handle.join();
+    let enc_status = enc_child
+        .wait()
         .map_err(|e| format!("Encoder wait failed: {e}"))?;
-    if !enc_out.status.success() {
+    let enc_stderr = enc_stderr_handle.join().unwrap_or_default();
+    if !enc_status.success() {
         let _ = std::fs::remove_file(&tmp_video);
-        let err = String::from_utf8_lossy(&enc_out.stderr);
-        return Err(format!("FFmpeg repair encode failed: {}", err.trim()));
+        return Err(format!("FFmpeg repair encode failed: {enc_stderr}"));
     }
 
     // Remux original audio (exact same time range) if requested & present
@@ -1200,8 +1465,11 @@ pub fn export_cleaned_video(
 mod tests {
     use super::*;
 
+    static DETECT_TEST_MUTEX: Mutex<()> = Mutex::new(());
+
     #[test]
     fn scan_detect_frames_decodes_real_clip_and_writes_previews() {
+        let _guard = DETECT_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let ffmpeg = resolve_ffmpeg_bin();
         let tmp_mp4 = std::env::temp_dir().join(format!("motiq_det_smoke_{}.mp4", new_session_id()));
         let status = silent_command(&ffmpeg)
@@ -1306,6 +1574,258 @@ mod tests {
         let _ = std::fs::remove_dir_all(&out_dir);
         let _ = std::fs::remove_dir_all(&session_dir);
         let _ = std::fs::remove_file(&tmp_mp4);
+    }
+
+    #[test]
+    fn scan_detect_frames_handles_1ms_timebase_mkv_without_dts_deadlock_or_truncation() {
+        let _guard = DETECT_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let ffmpeg = resolve_ffmpeg_bin();
+        let tmp_mkv = std::env::temp_dir().join(format!("motiq_det_mkv_{}.mkv", new_session_id()));
+        // 24000/1001 fps inside 1ms-timebase Matroska (.mkv) triggers FFmpeg rawvideo/image2
+        // "non monotonically increasing dts" collisions unless timestamps are normalized via setpts.
+        let status = silent_command(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=duration=7.0:size=320x180:rate=24000/1001",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&tmp_mkv)
+            .status();
+
+        let Ok(st) = status else {
+            return;
+        };
+        if !st.success() || !tmp_mkv.is_file() {
+            return;
+        }
+
+        // Sweep across multiple sub-frame millisecond phases (just like Scene Split midpoint-PTS).
+        for phase in 0..5u32 {
+            let start = 1.0 + f64::from(phase) * 0.008;
+            let res = scan_detect_frames(
+                DetectScanRequest {
+                    source_path: tmp_mkv.to_string_lossy().to_string(),
+                    start_sec: Some(start),
+                    end_sec: Some(start + 4.8),
+                    exact_frames: Some(114),
+                    max_preview_frames: Some(2400),
+                },
+                |_| {},
+            )
+            .expect("MKV 23.976fps scan with exact_frames must not deadlock or truncate");
+
+            assert_eq!(res.total_frames, 114, "phase {phase} must decode all 114 frames");
+            assert_eq!(res.preview_count, 114, "phase {phase} must write all 114 preview JPEGs");
+            let session_dir = proxy_cache_dir().join(format!("detect_{}", res.session_id));
+            assert!(
+                session_dir.join("f_000113.jpg").is_file(),
+                "last preview JPEG must exist on disk"
+            );
+            let _ = std::fs::remove_dir_all(&session_dir);
+        }
+
+        // Also verify duration-capped scan (exact_frames = None, like Clip Cutter handoff)
+        // never leaks runaway JPEGs past end_sec onto disk!
+        let dur_res = scan_detect_frames(
+            DetectScanRequest {
+                source_path: tmp_mkv.to_string_lossy().to_string(),
+                start_sec: Some(1.0),
+                end_sec: Some(2.0),
+                exact_frames: None,
+                max_preview_frames: Some(2400),
+            },
+            |_| {},
+        )
+        .expect("MKV duration-capped scan must succeed");
+        let dur_dir = proxy_cache_dir().join(format!("detect_{}", dur_res.session_id));
+        let jpg_on_disk = std::fs::read_dir(&dur_dir)
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert!(
+            jpg_on_disk <= (dur_res.total_frames as usize + 2),
+            "duration-capped scan must not leak runaway preview JPEGs: total={}, jpgs={jpg_on_disk}",
+            dur_res.total_frames
+        );
+        let _ = std::fs::remove_dir_all(&dur_dir);
+        let _ = std::fs::remove_file(&tmp_mkv);
+    }
+
+    #[test]
+    fn reanalyze_detect_roi_isolates_static_subject_from_moving_background() {
+        let _guard = DETECT_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let ffmpeg = resolve_ffmpeg_bin();
+        let tmp_mp4 = std::env::temp_dir().join(format!("motiq_det_roi_{}.mp4", new_session_id()));
+        // Moving testsrc2 background with a crisp static gray box drawn in the center:
+        // full-frame sees continuous background motion, while ROI focused strictly on the center
+        // static box sees frozen deadframes!
+        let status = silent_command(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=duration=0.6:size=320x180:rate=24",
+                "-vf",
+                "drawbox=x=100:y=40:w=120:h=100:color=0x506070:t=fill,drawbox=x=120:y=60:w=80:h=60:color=0xd0d8e0:t=fill",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&tmp_mp4)
+            .status();
+
+        let Ok(st) = status else {
+            return;
+        };
+        if !st.success() || !tmp_mp4.is_file() {
+            return;
+        }
+
+        let full = reanalyze_detect_roi(DetectRoiRequest {
+            source_path: tmp_mp4.to_string_lossy().to_string(),
+            start_sec: None,
+            total_frames: 12,
+            source_fps: 24.0,
+            width: 320,
+            height: 180,
+            roi: None,
+        })
+        .expect("full-frame analyze must succeed");
+
+        let focused = reanalyze_detect_roi(DetectRoiRequest {
+            source_path: tmp_mp4.to_string_lossy().to_string(),
+            start_sec: None,
+            total_frames: 12,
+            source_fps: 24.0,
+            width: 320,
+            height: 180,
+            roi: Some(DetectRoi {
+                x: 108.0 / 320.0,
+                y: 48.0 / 180.0,
+                width: 104.0 / 320.0,
+                height: 84.0 / 180.0,
+            }),
+        })
+        .expect("ROI analyze must succeed");
+
+        assert_eq!(full.frames.len(), 12);
+        assert_eq!(focused.frames.len(), 12);
+        let full_active = full.frames.iter().skip(1).filter(|f| f.classification == "active").count();
+        let roi_dead = focused.frames.iter().skip(1).filter(|f| f.classification == "deadframe").count();
+        assert!(full_active >= 9, "full frame should see moving background ({full_active})");
+        assert!(roi_dead >= 9, "ROI on static center box should see deadframes ({roi_dead})");
+
+        let _ = std::fs::remove_file(&tmp_mp4);
+    }
+
+    #[test]
+    #[ignore]
+    fn verify_roi_on_real_scene97() {
+        use motiq_vision::deadframe::{Anime2DThresholds, classify_sequence_anime_2d_with_roi};
+        let s97 = Path::new(r"D:\Videos\Grisaia no Rakuen\[Kusonime] Grisaia no Rakuen - 04_scene97.mp4");
+        if !s97.is_file() {
+            return;
+        }
+        let to_analysis = |e: &DetectFrameEntry| -> FrameAnalysis {
+            let cls = match e.classification.as_str() {
+                "deadframe" => FrameMotionClass::Deadframe,
+                "light_only" => FrameMotionClass::LightOnly,
+                "camera_only" => FrameMotionClass::CameraOnly,
+                "scene_cut" => FrameMotionClass::SceneCut,
+                _ => FrameMotionClass::Active,
+            };
+            FrameAnalysis {
+                frame_index: e.frame_index,
+                timestamp_sec: e.timestamp_sec,
+                classification: cls,
+                luma_mad_pct: e.luma_mad_pct,
+                max_block_luma_delta_pct: e.max_block_luma_delta_pct,
+                global_zncc: e.global_zncc,
+                grad_corr: e.grad_corr,
+                cut_score: e.cut_score,
+                camera_dx: e.camera_dx,
+                camera_dy: e.camera_dy,
+                camera_shift_px: e.camera_shift_px,
+                camera_zoom_pct: e.camera_zoom_pct,
+                camera_inlier_ratio: e.camera_inlier_ratio,
+                residual_motion: e.residual_motion,
+                peak_block_residual: e.peak_block_residual,
+                anchor_residual: e.anchor_residual,
+                min_block_zncc: e.min_block_zncc,
+                is_flat_frame: e.is_flat_frame,
+                active_blocks_soft: e.active_blocks_soft,
+                active_blocks_strong: e.active_blocks_strong,
+                largest_cluster_blocks: e.largest_cluster_blocks,
+                strong_cluster_blocks: e.strong_cluster_blocks,
+                cluster_span_w: e.cluster_span_w,
+                cluster_span_h: e.cluster_span_h,
+                motion_pixel_pct: e.motion_pixel_pct,
+                subtitle_band_ratio: e.subtitle_band_ratio,
+                hot_blocks: Vec::new(),
+            }
+        };
+
+        for (label, roi) in [
+            ("TIGHT_GIRL", DetectRoi { x: 0.35, y: 0.16, width: 0.30, height: 0.66 }),
+            ("LOOSE_GIRL", DetectRoi { x: 0.28, y: 0.12, width: 0.44, height: 0.74 }),
+        ] {
+            let res = reanalyze_detect_roi(DetectRoiRequest {
+                source_path: s97.to_string_lossy().to_string(),
+                start_sec: None,
+                total_frames: 99,
+                source_fps: 23.976,
+                width: 1280,
+                height: 720,
+                roi: Some(roi),
+            })
+            .expect("scene97 ROI analyze");
+            let analyses: Vec<FrameAnalysis> = res.frames.iter().map(to_analysis).collect();
+            let classes = classify_sequence_anime_2d_with_roi(
+                &analyses,
+                Anime2DThresholds::balanced(),
+                true,
+                true,
+                true,
+            );
+            let active_indices: Vec<usize> = classes
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c == FrameMotionClass::Active)
+                .map(|(i, _)| i)
+                .collect();
+            let dead_count = classes.len() - active_indices.len();
+            eprintln!(
+                "=== {label} ({}ms): active={} dead={} ===\nactive={:?}",
+                res.elapsed_ms,
+                active_indices.len(),
+                dead_count,
+                active_indices
+            );
+            for idx in [1, 2, 3, 19, 20, 21, 22, 74, 75, 76, 78, 81, 84, 87, 88] {
+                let a = &analyses[idx];
+                eprintln!(
+                    "  f{:02}: {:?} | b1={:3} px={:5.2}% mad={:4.2}% gc={:.3} zn={:.3} res={:5.2}",
+                    idx, classes[idx], a.active_blocks_soft, a.motion_pixel_pct, a.luma_mad_pct, a.grad_corr, a.global_zncc, a.residual_motion
+                );
+            }
+        }
     }
 
     #[test]

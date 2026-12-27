@@ -12,6 +12,7 @@ import {
   CaretLeft,
   CaretRight,
   CheckCircle,
+  Crop,
   DownloadSimple,
   Export,
   Eye,
@@ -25,6 +26,7 @@ import {
   Swap,
   Trash,
   WarningCircle,
+  X,
 } from "@phosphor-icons/react";
 import { Switch } from "@/components/ui/Switch";
 import { useI18n } from "@/lib/i18n";
@@ -35,6 +37,7 @@ import {
   exportDetectCleanedVideo,
   pickDirectory,
   pickVideoFiles,
+  reanalyzeDetectRoi,
   revealInExplorer,
   scanDetectFrames,
   subscribeDetectExportProgress,
@@ -48,6 +51,7 @@ import type {
   DetectExportProgress,
   DetectExportResult,
   DetectFrameEntry,
+  DetectRoi,
   DetectScanProgress,
   DetectScanResult,
   FrameMotionClass,
@@ -294,7 +298,8 @@ function classifySequenceAnime2D(
   frames: DetectFrameEntry[],
   sensitivity: SensitivityPreset,
   ignoreMicro: boolean,
-  ignoreSubtitles: boolean
+  ignoreSubtitles: boolean,
+  hasRoi = false
 ): FrameMotionClass[] {
   const n = frames.length;
   if (n === 0) return [];
@@ -466,14 +471,17 @@ function classifySequenceAnime2D(
   // Pass 2B: Anime On-2s / On-3s / On-4s Composite-Layer Valley Filter
   // Catches frozen-character frames sitting between major body-cel peaks while an on-1s
   // composited halo, cloud drift, background zoom, or glow runs continuously underneath.
+  const peakMinPx = hasRoi ? 6.0 : 10.0;
+  const peakMinB1 = hasRoi ? 35 : 40;
+  const peakMinEc = hasRoi ? 0.14 : 0.22;
   const isMajorCelPeak = (j: number): boolean => {
     if (j <= 0 || j >= n) return false;
     if (pass1[j] !== "active" && pass1[j] !== "scene_cut") return false;
     const fj = frames[j];
     return (
-      (fj.motionPixelPct ?? 0) >= 10.0 &&
-      (fj.activeBlocksSoft ?? 0) >= 40 &&
-      1.0 - fj.gradCorr >= 0.22
+      (fj.motionPixelPct ?? 0) >= peakMinPx &&
+      (fj.activeBlocksSoft ?? 0) >= peakMinB1 &&
+      1.0 - fj.gradCorr >= peakMinEc
     );
   };
 
@@ -543,12 +551,13 @@ function classifySequenceAnime2D(
       refB1 = fr.activeBlocksSoft ?? 0;
     }
 
+    const b1Ratio = hasRoi ? 0.45 : 0.40;
     const staticOrHaloValley =
       pxI <= refPx * p.valleyPxRatio &&
       ecI <= refEc * p.valleyEcRatio &&
       pxI <= p.valleyMaxPx &&
       f.gradCorr >= 0.955 &&
-      b1I <= refB1 * 0.40;
+      b1I <= refB1 * b1Ratio;
     const camZoomValley =
       f.cameraShiftPx >= p.camShiftPx &&
       pxI <= p.valleyMaxPx &&
@@ -591,7 +600,13 @@ function evaluateScanFrames(
 
   let refined: FrameMotionClass[];
   if (contentProfile === "anime_2d") {
-    refined = classifySequenceAnime2D(frames, sensitivity, ignoreMicro2D, ignoreSubtitles2D);
+    refined = classifySequenceAnime2D(
+      frames,
+      sensitivity,
+      ignoreMicro2D,
+      ignoreSubtitles2D,
+      Boolean(scanResult.roi)
+    );
   } else {
     const profile = THRESHOLD_PROFILES[sensitivity];
     const recent: number[] = [];
@@ -737,6 +752,9 @@ export function DetectFrameView({
   const [isPlaying, setIsPlaying] = useState(false);
   const [compareMode, setCompareMode] = useState<"none" | "prev" | "next">("none");
   const [showOverlay, setShowOverlay] = useState(true);
+  const [drawingRoi, setDrawingRoi] = useState(false);
+  const [draftRoi, setDraftRoi] = useState<DetectRoi | null>(null);
+  const [roiAnalyzing, setRoiAnalyzing] = useState(false);
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
   const [loadingLazyFrame, setLoadingLazyFrame] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -794,6 +812,8 @@ export function DetectFrameView({
   const toastTimerRef = useRef<number | null>(null);
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stripContainerRef = useRef<HTMLDivElement | null>(null);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  const roiDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const isScrubbingRef = useRef(false);
   const preloadedSetRef = useRef<Set<string>>(new Set());
   const lazyRequestedRef = useRef<Set<string>>(new Set());
@@ -1341,6 +1361,124 @@ export function DetectFrameView({
     [flaggedIndices, safeFrame, showToast]
   );
 
+  const applyRoiToActiveClip = useCallback(
+    async (nextRoi: DetectRoi | null) => {
+      if (!activeItem || !scanResult || !isTauri || scanning || exporting || roiAnalyzing) return;
+      setIsPlaying(false);
+      setDrawingRoi(false);
+      setDraftRoi(null);
+      setRoiAnalyzing(true);
+      const targetId = activeItem.id;
+      const targetScan = scanResult;
+      try {
+        const res = await reanalyzeDetectRoi({
+          sourcePath: targetScan.sourcePath,
+          startSec: targetScan.startSec > 0.0001 ? targetScan.startSec : null,
+          totalFrames: targetScan.totalFrames,
+          sourceFps: targetScan.sourceFps,
+          width: targetScan.width,
+          height: targetScan.height,
+          roi: nextRoi,
+        });
+        const updatedScan: DetectScanResult = {
+          ...targetScan,
+          roi: res.roi,
+          frames: res.frames,
+        };
+        patchBatchItem(targetId, {
+          scanResult: updatedScan,
+          manualOverrides: {},
+        });
+        const evals = evaluateScanFrames(
+          updatedScan,
+          contentProfileRef.current,
+          sensitivityRef.current,
+          flagLightOnlyRef.current,
+          flagCameraOnlyRef.current,
+          ignoreMicro2DRef.current,
+          ignoreSubtitles2DRef.current,
+          {}
+        );
+        const deadCount = evals.filter((e) => e.isMarkedDead).length;
+        showToast(
+          res.roi
+            ? tx(
+                `Subject Focus applied in ${(res.elapsedMs / 1000).toFixed(2)}s (${deadCount} dead)`,
+                `Kotak Fokus diterapkan dalam ${(res.elapsedMs / 1000).toFixed(2)}d (${deadCount} dead)`
+              )
+            : tx(
+                `Restored full-frame analysis (${deadCount} dead)`,
+                `Analisis frame penuh dipulihkan (${deadCount} dead)`
+              )
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(tx("Focus Box analysis failed", "Analisis Kotak Fokus gagal"));
+        onLog("error", `Detect Frame ROI failed (${activeItem.label}): ${msg}`);
+      } finally {
+        setRoiAnalyzing(false);
+      }
+    },
+    [activeItem, exporting, isTauri, onLog, patchBatchItem, roiAnalyzing, scanResult, scanning, showToast, tx]
+  );
+
+  const handleRoiPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drawingRoi || !previewBoxRef.current || roiAnalyzing) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = previewBoxRef.current.getBoundingClientRect();
+    if (rect.width <= 4 || rect.height <= 4) return;
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    roiDragStartRef.current = { x, y };
+    setDraftRoi({ x, y, width: 0, height: 0 });
+  };
+
+  const handleRoiPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drawingRoi || !roiDragStartRef.current || !previewBoxRef.current) return;
+    const rect = previewBoxRef.current.getBoundingClientRect();
+    if (rect.width <= 4 || rect.height <= 4) return;
+    const curX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const curY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const start = roiDragStartRef.current;
+    setDraftRoi({
+      x: Math.min(start.x, curX),
+      y: Math.min(start.y, curY),
+      width: Math.abs(curX - start.x),
+      height: Math.abs(curY - start.y),
+    });
+  };
+
+  const handleRoiPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!roiDragStartRef.current) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if not captured
+    }
+    const start = roiDragStartRef.current;
+    roiDragStartRef.current = null;
+    if (!previewBoxRef.current) {
+      setDraftRoi(null);
+      return;
+    }
+    const rect = previewBoxRef.current.getBoundingClientRect();
+    const curX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const curY = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+    const nextBox: DetectRoi = {
+      x: Math.min(start.x, curX),
+      y: Math.min(start.y, curY),
+      width: Math.abs(curX - start.x),
+      height: Math.abs(curY - start.y),
+    };
+    if (nextBox.width < 0.05 || nextBox.height < 0.05) {
+      setDraftRoi(null);
+      showToast(tx("Drag a larger box over the character", "Seret kotak lebih besar pada area karakter"));
+      return;
+    }
+    void applyRoiToActiveClip(nextBox);
+  };
+
   // Keyboard shortcuts active ONLY when Detect Frame tab is visible
   useEffect(() => {
     if (!isActive) return;
@@ -1362,7 +1500,16 @@ export function DetectFrameView({
       const key = event.key.toLowerCase();
       const total = scanResultRef.current.totalFrames;
 
-      if (key === "a" || event.key === "ArrowLeft") {
+      if (event.key === "Escape") {
+        setDrawingRoi(false);
+        setDraftRoi(null);
+        roiDragStartRef.current = null;
+      } else if (key === "r") {
+        event.preventDefault();
+        setIsPlaying(false);
+        setDrawingRoi((v) => !v);
+        setDraftRoi(null);
+      } else if (key === "a" || event.key === "ArrowLeft") {
         event.preventDefault();
         setIsPlaying(false);
         if (event.shiftKey) {
@@ -1607,7 +1754,8 @@ export function DetectFrameView({
     ? `${scanResult.previewBaseUrl}/${displayFrameIdx}${previewRefreshNonce ? `?r=${previewRefreshNonce}` : ""}`
     : "";
 
-  const busy = scanning || exporting;
+  const busy = scanning || exporting || roiAnalyzing;
+  const activeRoi: DetectRoi | null = draftRoi ?? scanResult?.roi ?? null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -1662,7 +1810,7 @@ export function DetectFrameView({
                 <button
                   type="button"
                   aria-pressed={showOverlay}
-                  title="Show camera pan vector and localized motion blocks (O)"
+                  title={tx("Show camera pan vector and localized motion blocks (O)", "Tampilkan vektor kamera dan blok gerak lokal (O)")}
                   onClick={() => setShowOverlay((v) => !v)}
                   className="btn-quiet flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[11px] font-medium"
                   style={
@@ -1674,6 +1822,55 @@ export function DetectFrameView({
                   {showOverlay ? <Eye size={13} /> : <EyeSlash size={13} />}
                   <span>Overlay</span>
                 </button>
+
+                {isTauri && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={drawingRoi || Boolean(scanResult.roi)}
+                      title={tx(
+                        "Draw a Subject Focus box (ROI) over the character to ignore moving backgrounds like grass or rain (R)",
+                        "Gambar Kotak Fokus Subjek (ROI) di area karakter agar background bergerak seperti rumput atau hujan diabaikan (R)"
+                      )}
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setDrawingRoi((v) => !v);
+                        setDraftRoi(null);
+                      }}
+                      className="btn-quiet flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[11px] font-medium"
+                      style={
+                        drawingRoi || scanResult.roi
+                          ? {
+                              backgroundColor: "var(--bg-active)",
+                              borderColor: "var(--accent-highlight)",
+                              color: "var(--accent-highlight)",
+                            }
+                          : undefined
+                      }
+                    >
+                      <Crop size={13} aria-hidden="true" />
+                      <span>
+                        {drawingRoi
+                          ? tx("Draw Box...", "Gambar Kotak...")
+                          : tx("Focus Box [R]", "Kotak Fokus [R]")}
+                      </span>
+                    </button>
+
+                    {scanResult.roi && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title={tx("Clear Subject Focus box and restore full-frame detection", "Hapus Kotak Fokus dan kembalikan deteksi frame penuh")}
+                        aria-label={tx("Reset Subject Focus box", "Reset Kotak Fokus")}
+                        onClick={() => void applyRoiToActiveClip(null)}
+                        className="btn-quiet flex h-8 w-8 items-center justify-center rounded-[7px]"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -1866,54 +2063,151 @@ export function DetectFrameView({
               )}
             </div>
           ) : (
-            <div className="relative flex max-h-full max-w-full items-center justify-center">
+            <div
+              ref={previewBoxRef}
+              onPointerDown={handleRoiPointerDown}
+              onPointerMove={handleRoiPointerMove}
+              onPointerUp={handleRoiPointerUp}
+              onPointerCancel={handleRoiPointerUp}
+              className={`relative flex max-h-full max-w-full items-center justify-center ${
+                drawingRoi ? "cursor-crosshair touch-none" : ""
+              }`}
+            >
               <img
                 src={previewImgUrl}
                 alt={`Frame ${displayFrameIdx}`}
                 draggable={false}
+                onError={() => {
+                  if (!scanResult || !isTauri) return;
+                  const key = `err:${scanResult.sessionId}:${displayFrameIdx}`;
+                  if (lazyRequestedRef.current.has(key)) return;
+                  lazyRequestedRef.current.add(key);
+                  setLoadingLazyFrame(true);
+                  void ensureDetectPreviewFrame(scanResult.sessionId, displayFrameIdx)
+                    .then(() => setPreviewRefreshNonce((n) => n + 1))
+                    .catch(() => {})
+                    .finally(() => setLoadingLazyFrame(false));
+                }}
                 className="max-h-[calc(100vh-270px)] max-w-full rounded-[4px] bg-black object-contain select-none"
               />
 
-              {/* Motion Residual & Camera Motion Vector SVG Overlay */}
-              {showOverlay && compareMode === "none" && activeEval && (
+              {/* Subject Focus (ROI) Mask + Motion Residual & Camera Motion Vector SVG Overlay */}
+              {compareMode === "none" && activeEval && (showOverlay || activeRoi) && (
                 <svg
                   viewBox="0 0 1600 900"
                   preserveAspectRatio="none"
                   className="pointer-events-none absolute inset-0 h-full w-full"
                   aria-hidden="true"
                 >
-                  {activeEval.raw.hotBlocks.map((b) => {
-                    const high = b.residual >= THRESHOLD_PROFILES[sensitivity].motionResidual;
-                    return (
+                  {activeRoi && activeRoi.width > 0.01 && activeRoi.height > 0.01 && (
+                    <>
+                      <defs>
+                        <mask id="detect-roi-cutout">
+                          <rect x={0} y={0} width={1600} height={900} fill="white" />
+                          <rect
+                            x={activeRoi.x * 1600}
+                            y={activeRoi.y * 900}
+                            width={activeRoi.width * 1600}
+                            height={activeRoi.height * 900}
+                            fill="black"
+                          />
+                        </mask>
+                      </defs>
                       <rect
-                        key={`${b.col}-${b.row}`}
-                        x={b.col * 100 + 3}
-                        y={b.row * 100 + 3}
-                        width={94}
-                        height={94}
-                        rx={6}
-                        fill={high ? "rgba(86, 168, 129, 0.16)" : "rgba(191, 160, 90, 0.12)"}
-                        stroke={high ? "#56a881" : "#bfa05a"}
-                        strokeWidth={3}
+                        x={0}
+                        y={0}
+                        width={1600}
+                        height={900}
+                        fill="rgba(10, 13, 17, 0.56)"
+                        mask="url(#detect-roi-cutout)"
                       />
-                    );
-                  })}
-
-                  {activeEval.raw.cameraShiftPx >= THRESHOLD_PROFILES[sensitivity].cameraShiftPx && (
-                    <g>
-                      <line
-                        x1={800}
-                        y1={450}
-                        x2={800 + Math.max(-240, Math.min(240, activeEval.raw.cameraDx * 26))}
-                        y2={450 + Math.max(-180, Math.min(180, activeEval.raw.cameraDy * 26))}
-                        stroke="#6ba6c8"
-                        strokeWidth={5}
-                        strokeLinecap="round"
-                      />
-                      <circle cx={800} cy={450} r={7} fill="#6ba6c8" />
-                    </g>
+                    </>
                   )}
+
+                  {showOverlay && !draftRoi &&
+                    activeEval.raw.hotBlocks.map((b) => {
+                      const high = b.residual >= THRESHOLD_PROFILES[sensitivity].motionResidual;
+                      const box = scanResult?.roi ?? null;
+                      const rx = box ? box.x * 1600 : 0;
+                      const ry = box ? box.y * 900 : 0;
+                      const cw = (box ? box.width * 1600 : 1600) / 16;
+                      const ch = (box ? box.height * 900 : 900) / 9;
+                      const pad = Math.min(3, cw * 0.06, ch * 0.06);
+                      return (
+                        <rect
+                          key={`${b.col}-${b.row}`}
+                          x={rx + b.col * cw + pad}
+                          y={ry + b.row * ch + pad}
+                          width={Math.max(2, cw - pad * 2)}
+                          height={Math.max(2, ch - pad * 2)}
+                          rx={Math.min(6, pad * 2)}
+                          fill={high ? "rgba(86, 168, 129, 0.16)" : "rgba(191, 160, 90, 0.12)"}
+                          stroke={high ? "#56a881" : "#bfa05a"}
+                          strokeWidth={box ? 2.2 : 3}
+                        />
+                      );
+                    })}
+
+                  {activeRoi && activeRoi.width > 0.01 && activeRoi.height > 0.01 && (
+                    <rect
+                      x={activeRoi.x * 1600}
+                      y={activeRoi.y * 900}
+                      width={activeRoi.width * 1600}
+                      height={activeRoi.height * 900}
+                      fill="none"
+                      stroke="#6ba6c8"
+                      strokeWidth={3}
+                      strokeDasharray={draftRoi ? "10 6" : undefined}
+                    />
+                  )}
+
+                  {showOverlay &&
+                    !scanResult?.roi &&
+                    activeEval.raw.cameraShiftPx >= THRESHOLD_PROFILES[sensitivity].cameraShiftPx && (
+                      <g>
+                        <line
+                          x1={800}
+                          y1={450}
+                          x2={800 + Math.max(-240, Math.min(240, activeEval.raw.cameraDx * 26))}
+                          y2={450 + Math.max(-180, Math.min(180, activeEval.raw.cameraDy * 26))}
+                          stroke="#6ba6c8"
+                          strokeWidth={5}
+                          strokeLinecap="round"
+                        />
+                        <circle cx={800} cy={450} r={7} fill="#6ba6c8" />
+                      </g>
+                    )}
                 </svg>
+              )}
+
+              {drawingRoi && (
+                <div
+                  className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-[6px] border px-3 py-1 text-[11px] font-medium"
+                  style={{
+                    backgroundColor: "rgba(17, 20, 24, 0.92)",
+                    borderColor: "var(--accent-highlight)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {tx(
+                    "Drag over the character to draw Subject Focus box · Esc to cancel",
+                    "Seret pada area karakter untuk menggambar Kotak Fokus · Esc untuk batal"
+                  )}
+                </div>
+              )}
+
+              {roiAnalyzing && (
+                <div
+                  className="font-mono-tabular pointer-events-none absolute top-3 right-3 flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-[11px]"
+                  style={{
+                    backgroundColor: "rgba(17, 20, 24, 0.9)",
+                    borderColor: "var(--accent-highlight)",
+                    color: "var(--accent-highlight)",
+                  }}
+                >
+                  <SpinnerGap size={12} className="animate-spin" />
+                  <span>{tx("Focusing on subject...", "Memfokuskan pada subjek...")}</span>
+                </div>
               )}
 
               {/* Live Frame Verdict Badge inside Viewport */}
@@ -2128,8 +2422,8 @@ export function DetectFrameView({
 
             <p className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
               {tx(
-                "A/D ±1f · J/K prev/next dead · X/Space toggle dead · V/B compare prev/next · O overlay · W play",
-                "A/D ±1f · J/K sblm/lanjut dead · X/Spasi tandai dead · V/B bandingkan · O overlay · W putar"
+                "A/D ±1f · J/K prev/next dead · X/Space toggle dead · V/B compare · R focus box · O overlay · W play",
+                "A/D ±1f · J/K sblm/lanjut dead · X/Spasi tandai dead · V/B bandingkan · R kotak fokus · O overlay · W putar"
               )}
             </p>
           </div>
@@ -2251,6 +2545,9 @@ export function DetectFrameView({
                               >
                                 {deadCnt ?? 0} dead
                               </span>
+                              {item.scanResult.roi && (
+                                <span style={{ color: "var(--accent-highlight)" }}>· ROI</span>
+                              )}
                               {item.status === "done" && item.exportResult && (
                                 <span style={{ color: "var(--status-ready)" }}>
                                   · {formatBytes(item.exportResult.sizeBytes)}
@@ -2475,6 +2772,93 @@ export function DetectFrameView({
                 onCheckedChange={(keep) => setFlagLightOnly(!keep)}
               />
             </div>
+
+            {isTauri && scanResult && (
+              <div
+                className="flex items-center justify-between gap-2.5 rounded-[6px] border px-2.5 py-2"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor:
+                    drawingRoi || scanResult.roi
+                      ? "var(--accent-highlight)"
+                      : "var(--border-subtle)",
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium">
+                    <span>{tx("Subject Focus (ROI)", "Fokus Subjek (ROI)")}</span>
+                    {scanResult.roi && (
+                      <span
+                        className="font-mono-tabular rounded-[3px] border px-1 py-0.5 text-[9px] font-semibold uppercase"
+                        style={{
+                          borderColor: "var(--accent-highlight)",
+                          color: "var(--accent-highlight)",
+                        }}
+                      >
+                        {Math.round(scanResult.roi.width * 100)}%x
+                        {Math.round(scanResult.roi.height * 100)}%
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    {scanResult.roi
+                      ? tx(
+                          "Only motion inside the box is measured; export stays full-frame.",
+                          "Hanya gerak di dalam kotak yang diukur; export tetap frame penuh."
+                        )
+                      : tx(
+                          "Optional box over the character to ignore moving grass, rain, or clouds.",
+                          "Kotak opsional di area karakter untuk mengabaikan rumput, hujan, atau awan."
+                        )}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setDrawingRoi((v) => !v);
+                      setDraftRoi(null);
+                    }}
+                    className="btn-quiet flex h-7 items-center gap-1 rounded-[6px] px-2 text-[11px] font-medium"
+                    style={
+                      drawingRoi || scanResult.roi
+                        ? {
+                            backgroundColor: "var(--bg-active)",
+                            borderColor: "var(--accent-highlight)",
+                            color: "var(--accent-highlight)",
+                          }
+                        : undefined
+                    }
+                  >
+                    <Crop size={12} aria-hidden="true" />
+                    <span>
+                      {drawingRoi
+                        ? tx("Cancel", "Batal")
+                        : scanResult.roi
+                          ? tx("Redraw", "Ubah")
+                          : tx("Select", "Pilih")}
+                    </span>
+                  </button>
+                  {scanResult.roi && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title={tx(
+                        "Reset ROI back to full-frame",
+                        "Reset ROI kembali ke frame penuh"
+                      )}
+                      aria-label={tx("Reset ROI", "Reset ROI")}
+                      onClick={() => void applyRoiToActiveClip(null)}
+                      className="btn-quiet flex h-7 w-7 items-center justify-center rounded-[6px]"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Current Frame Telemetry Readout */}

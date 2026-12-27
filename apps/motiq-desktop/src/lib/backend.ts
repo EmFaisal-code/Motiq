@@ -14,6 +14,8 @@ import type {
   DetectExportProgress,
   DetectExportRequest,
   DetectExportResult,
+  DetectRoiRequest,
+  DetectRoiResult,
   DetectScanProgress,
   DetectScanRequest,
   DetectScanResult,
@@ -210,7 +212,7 @@ export async function downloadModel(modelId: string): Promise<string> {
 
 export async function getAppVersion(): Promise<string> {
   if (!isTauriRuntime()) {
-    return "1.3.2";
+    return "1.3.3";
   }
   return invoke<string>("get_app_version");
 }
@@ -218,8 +220,8 @@ export async function getAppVersion(): Promise<string> {
 export async function checkAppUpdate(): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      currentVersion: "1.3.2",
-      latestVersion: "1.3.2",
+      currentVersion: "1.3.3",
+      latestVersion: "1.3.3",
       updateAvailable: false,
       noReleasesYet: true,
       releaseName: "",
@@ -516,6 +518,15 @@ export async function scanDetectFrames(
     throw new Error("Detect Frame scanning requires the Motiq desktop app.");
   }
   return invoke<DetectScanResult>("scan_detect_frames", { request });
+}
+
+export async function reanalyzeDetectRoi(
+  request: DetectRoiRequest
+): Promise<DetectRoiResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Detect Frame ROI analysis requires the Motiq desktop app.");
+  }
+  return invoke<DetectRoiResult>("reanalyze_detect_roi", { request });
 }
 
 export async function cancelDetectScan(): Promise<void> {

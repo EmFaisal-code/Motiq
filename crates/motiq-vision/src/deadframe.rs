@@ -163,7 +163,7 @@ struct PreparedFrame {
 }
 
 impl PreparedFrame {
-    fn from_rgb8(rgb: &[u8], w: usize, h: usize) -> Self {
+    fn from_rgb8_with_letterbox(rgb: &[u8], w: usize, h: usize, detect_letterbox: bool) -> Self {
         let n = w * h;
         let mut raw = vec![0.0f32; n];
         let mut hist_counts = [0u32; 32];
@@ -273,7 +273,9 @@ impl PreparedFrame {
         // Detect symmetric static pure-black horizontal letterbox bars (e.g., 2.35:1 cinema-scope anime
         // inside 16:9). Only engages when BOTH top and bottom bars are >= h/18 (~15px at 270p) and
         // leave >= 50% active picture height, so 16:9 frames stay exact (0, h).
-        let (letterbox_top, letterbox_bottom) = if w >= 32 && h >= 48 && std_dev >= 0.02 {
+        // Disabled in Subject Focus (ROI) mode so dark clothes/hair at crop edges are never stripped.
+        let (letterbox_top, letterbox_bottom) =
+            if detect_letterbox && w >= 32 && h >= 48 && std_dev >= 0.02 {
             let max_bar = h / 4;
             let mut top = 0usize;
             while top < max_bar {
@@ -1426,6 +1428,7 @@ pub fn classify_frame_metrics(
 /// Stateful streaming analyzer: feed frames `0, 1, 2, ...` (320x180 RGB8) one by one.
 pub struct DeadframeAnalyzer {
     thresholds: DeadframeThresholds,
+    roi_mode: bool,
     prev: Option<PreparedFrame>,
     anchor: Option<PreparedFrame>,
     recent_cuts: VecDeque<f32>,
@@ -1435,10 +1438,19 @@ impl DeadframeAnalyzer {
     pub fn new(thresholds: DeadframeThresholds) -> Self {
         Self {
             thresholds,
+            roi_mode: false,
             prev: None,
             anchor: None,
             recent_cuts: VecDeque::with_capacity(12),
         }
+    }
+
+    /// Enables Subject Focus (ROI) mode for cropped subject regions: disables letterbox
+    /// edge stripping and skips global camera-shift subtraction so rigid subject translations
+    /// (such as a walking character's vertical bob or head turn) stay measured as real motion.
+    pub fn with_roi_mode(mut self, enabled: bool) -> Self {
+        self.roi_mode = enabled;
+        self
     }
 
     pub fn analyze_rgb8(
@@ -1449,12 +1461,12 @@ impl DeadframeAnalyzer {
         w: usize,
         h: usize,
     ) -> FrameAnalysis {
-        let curr = PreparedFrame::from_rgb8(rgb, w, h);
+        let curr = PreparedFrame::from_rgb8_with_letterbox(rgb, w, h, !self.roi_mode);
         let is_flat = curr.std_dev < 0.012;
 
         let Some(prev) = self.prev.as_ref() else {
             // Frame 0 is always the initial Active anchor.
-            self.prev = Some(PreparedFrame::from_rgb8(rgb, w, h));
+            self.prev = Some(PreparedFrame::from_rgb8_with_letterbox(rgb, w, h, !self.roi_mode));
             self.anchor = Some(curr);
             return FrameAnalysis {
                 frame_index,
@@ -1491,9 +1503,9 @@ impl DeadframeAnalyzer {
             compute_global_pair_metrics(prev, &curr);
         let both_flat = is_flat && prev.std_dev < 0.012;
 
-        // Fast-path skip camera estimation ONLY when frames are virtually bit-identical.
-        // Keep threshold tight (mad < 0.015% && zncc > 0.99985) so gentle 60fps 4K pans are still tracked!
-        let cam = if both_flat || (luma_mad_pct < 0.015 && global_zncc > 0.99985) {
+        // Fast-path skip camera estimation ONLY when frames are virtually bit-identical,
+        // or when Subject Focus (ROI) mode is active (subject bob/shift inside ROI is real motion).
+        let cam = if self.roi_mode || both_flat || (luma_mad_pct < 0.015 && global_zncc > 0.99985) {
             CameraModel::default()
         } else {
             estimate_camera_motion(prev, &curr)
@@ -1553,7 +1565,12 @@ impl DeadframeAnalyzer {
             classification,
             FrameMotionClass::Active | FrameMotionClass::SceneCut | FrameMotionClass::CameraOnly
         ) {
-            self.anchor = Some(PreparedFrame::from_rgb8(rgb, w, h));
+            self.anchor = Some(PreparedFrame::from_rgb8_with_letterbox(
+                rgb,
+                w,
+                h,
+                !self.roi_mode,
+            ));
         }
         self.prev = Some(curr);
 
@@ -1789,6 +1806,18 @@ pub fn classify_sequence_anime_2d(
     ignore_micro: bool,
     ignore_subtitles: bool,
 ) -> Vec<FrameMotionClass> {
+    classify_sequence_anime_2d_with_roi(frames, p, ignore_micro, ignore_subtitles, false)
+}
+
+/// Dedicated 2D / Anime sequence classifier with optional Subject Focus (`has_roi`) valley tuning.
+/// When `has_roi == false`, behavior is 100% identical to full-frame `classify_sequence_anime_2d`.
+pub fn classify_sequence_anime_2d_with_roi(
+    frames: &[FrameAnalysis],
+    p: Anime2DThresholds,
+    ignore_micro: bool,
+    ignore_subtitles: bool,
+    has_roi: bool,
+) -> Vec<FrameMotionClass> {
     let n = frames.len();
     if n == 0 {
         return Vec::new();
@@ -1984,6 +2013,9 @@ pub fn classify_sequence_anime_2d(
     // edge_change >= 0.22) while an on-1s digital composite layer (rotating halo, drifting clouds,
     // zooming background, aura/smoke) moves every frame, intermediate frozen-character frames form
     // deep structural valleys bracketed by the surrounding cel-change peaks.
+    let peak_min_px = if has_roi { 6.0 } else { 10.0 };
+    let peak_min_b1 = if has_roi { 35 } else { 40 };
+    let peak_min_ec = if has_roi { 0.14 } else { 0.22 };
     let is_major_cel_peak = |j: usize| -> bool {
         if j == 0 || j >= n {
             return false;
@@ -1995,9 +2027,9 @@ pub fn classify_sequence_anime_2d(
             return false;
         }
         let fj = &frames[j];
-        fj.motion_pixel_pct >= 10.0
-            && fj.active_blocks_soft >= 40
-            && (1.0 - fj.grad_corr) >= 0.22
+        fj.motion_pixel_pct >= peak_min_px
+            && fj.active_blocks_soft >= peak_min_b1
+            && (1.0 - fj.grad_corr) >= peak_min_ec
     };
 
     for i in 1..n {
@@ -2064,11 +2096,12 @@ pub fn classify_sequence_anime_2d(
             )
         };
 
+        let b1_ratio = if has_roi { 0.45 } else { 0.40 };
         let static_or_halo_valley = px_i <= ref_px * p.valley_px_ratio
             && ec_i <= ref_ec * p.valley_ec_ratio
             && px_i <= p.valley_max_px
             && f.grad_corr >= 0.955
-            && b1_i <= ref_b1 * 0.40;
+            && b1_i <= ref_b1 * b1_ratio;
         let cam_zoom_valley = f.camera_shift_px >= p.cam_shift_px
             && px_i <= p.valley_max_px
             && ((px_i <= ref_px * p.valley_px_ratio
