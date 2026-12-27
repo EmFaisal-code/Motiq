@@ -2342,6 +2342,7 @@ dependencies = [
  "motiq-infer",
  "motiq-media",
  "motiq-pipeline",
+ "motiq-vision",
  "serde",
  "serde_json",
  "sysinfo",

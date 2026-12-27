@@ -1,0 +1,2413 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import {
+  ArrowCounterClockwise,
+  ArrowRight,
+  CaretLeft,
+  CaretRight,
+  CheckCircle,
+  DownloadSimple,
+  Export,
+  Eye,
+  EyeSlash,
+  FolderOpen,
+  Pause,
+  Play,
+  Plus,
+  Scan,
+  SpinnerGap,
+  Swap,
+  Trash,
+  WarningCircle,
+} from "@phosphor-icons/react";
+import { Switch } from "@/components/ui/Switch";
+import {
+  cancelDetectExport,
+  cancelDetectScan,
+  ensureDetectPreviewFrame,
+  exportDetectCleanedVideo,
+  pickDirectory,
+  pickVideoFiles,
+  revealInExplorer,
+  scanDetectFrames,
+  subscribeDetectExportProgress,
+  subscribeDetectProgress,
+} from "@/lib/backend";
+import type {
+  ActivityLogEntry,
+  AudioMode,
+  DetectClipHandoff,
+  DetectExportProgress,
+  DetectExportResult,
+  DetectFrameEntry,
+  DetectScanProgress,
+  DetectScanResult,
+  FrameMotionClass,
+} from "@/types/motiq";
+
+interface DetectFrameViewProps {
+  isActive: boolean;
+  incomingClips: { clips: DetectClipHandoff[]; seq: number } | null;
+  onSendToRenderQueue: (paths: string[]) => void;
+  onLog: (level: ActivityLogEntry["level"], message: string) => void;
+  isTauri: boolean;
+}
+
+type SensitivityPreset = "strict" | "balanced" | "sensitive";
+type FrameListFilter = "flagged" | "light_only" | "camera_only" | "scene_cut" | "manual";
+
+interface ThresholdProfile {
+  motionResidual: number;
+  peakMicroMotion: number;
+  anchorResidual: number;
+  cameraShiftPx: number;
+  lightMadPct: number;
+  lightBlockDeltaPct: number;
+  sceneCutScore: number;
+}
+
+interface DetectBatchItem {
+  id: string;
+  label: string;
+  sourcePath: string;
+  startSec: number | null;
+  endSec: number | null;
+  exactFrames: number | null;
+  status: "queued" | "scanning" | "ready" | "exporting" | "done" | "error";
+  scanResult: DetectScanResult | null;
+  manualOverrides: Record<number, boolean>;
+  exportResult: DetectExportResult | null;
+  errorMessage: string | null;
+}
+
+interface EvaluatedFrame {
+  raw: DetectFrameEntry;
+  autoClass: FrameMotionClass;
+  autoMarkedDead: boolean;
+  isMarkedDead: boolean;
+  hasOverride: boolean;
+}
+
+const THRESHOLD_PROFILES: Record<SensitivityPreset, ThresholdProfile> = {
+  strict: {
+    motionResidual: 0.10,
+    peakMicroMotion: 0.28,
+    anchorResidual: 0.18,
+    cameraShiftPx: 0.12,
+    lightMadPct: 1.2,
+    lightBlockDeltaPct: 5.5,
+    sceneCutScore: 26.0,
+  },
+  balanced: {
+    motionResidual: 0.24,
+    peakMicroMotion: 0.58,
+    anchorResidual: 0.38,
+    cameraShiftPx: 0.18,
+    lightMadPct: 1.2,
+    lightBlockDeltaPct: 5.5,
+    sceneCutScore: 26.0,
+  },
+  sensitive: {
+    motionResidual: 0.55,
+    peakMicroMotion: 1.25,
+    anchorResidual: 0.85,
+    cameraShiftPx: 0.28,
+    lightMadPct: 1.4,
+    lightBlockDeltaPct: 6.5,
+    sceneCutScore: 26.0,
+  },
+};
+
+function formatTimecode(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "00:00.000";
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  const whole = Math.floor(rem);
+  const ms = Math.round((rem - whole) * 1000) % 1000;
+  return `${String(mins).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes <= 0) return "0 B";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function extractName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+/**
+ * Mirrors `motiq_vision::deadframe::classify_frame_metrics` exactly so sensitivity changes
+ * re-classify all scanned frames in <1ms without re-decoding the video.
+ */
+function classifyFromTelemetry(
+  f: DetectFrameEntry,
+  recentCutAvg: number,
+  t: ThresholdProfile
+): FrameMotionClass {
+  if (f.frameIndex === 0) return "active";
+
+  const structurePreserved = f.globalZncc >= 0.65 || f.gradCorr >= 0.52;
+  const isSceneCut =
+    !structurePreserved &&
+    !f.isFlatFrame &&
+    (f.cutScore >= t.sceneCutScore ||
+      (f.cutScore >= 16.0 &&
+        f.cutScore >= recentCutAvg * 2.5 + 8.0 &&
+        f.globalZncc < 0.42));
+  if (isSceneCut) return "scene_cut";
+
+  if (f.isFlatFrame) {
+    return f.lumaMadPct >= t.lightMadPct ? "light_only" : "deadframe";
+  }
+
+  const lightJumped =
+    f.lumaMadPct >= t.lightMadPct || f.maxBlockLumaDeltaPct >= t.lightBlockDeltaPct;
+  const flashStructureIntact =
+    lightJumped &&
+    f.cameraShiftPx < t.cameraShiftPx &&
+    f.gradCorr >= 0.92 &&
+    f.minBlockZncc >= 0.80;
+  const rigidCameraPan = f.cameraShiftPx >= t.cameraShiftPx && f.minBlockZncc >= 0.82;
+
+  const effMotion = flashStructureIntact
+    ? Math.max(t.motionResidual * 18.0, 4.5)
+    : rigidCameraPan
+      ? Math.max(t.motionResidual * 15.0, 3.6)
+      : t.motionResidual;
+  const effPeak = flashStructureIntact
+    ? Math.max(t.peakMicroMotion * 14.0, 7.5)
+    : rigidCameraPan
+      ? Math.max(t.peakMicroMotion * 12.0, 6.5)
+      : t.peakMicroMotion;
+  const effAnchor =
+    flashStructureIntact || rigidCameraPan
+      ? Math.max(t.anchorResidual * 14.0, 5.0)
+      : t.anchorResidual;
+
+  const hasSubjectMotion =
+    f.residualMotion >= effMotion ||
+    f.peakBlockResidual >= effPeak ||
+    f.anchorResidual >= effAnchor;
+  if (hasSubjectMotion) return "active";
+
+  if (f.cameraShiftPx >= t.cameraShiftPx) return "camera_only";
+
+  if (lightJumped) {
+    return "light_only";
+  }
+
+  return "deadframe";
+}
+
+function evaluateScanFrames(
+  scanResult: DetectScanResult | null,
+  sensitivity: SensitivityPreset,
+  flagLightOnly: boolean,
+  flagCameraOnly: boolean,
+  manualOverrides: Record<number, boolean>
+): EvaluatedFrame[] {
+  if (!scanResult) return [];
+  const profile = THRESHOLD_PROFILES[sensitivity];
+  const recent: number[] = [];
+
+  const firstPass: FrameMotionClass[] = scanResult.frames.map((f) => {
+    const avg =
+      recent.length === 0
+        ? f.cutScore
+        : recent.reduce((acc, v) => acc + v, 0) / recent.length;
+    const autoClass = classifyFromTelemetry(f, avg, profile);
+    if (autoClass === "scene_cut") {
+      recent.length = 0;
+    } else {
+      if (recent.length >= 10) recent.shift();
+      recent.push(f.cutScore);
+    }
+    return autoClass;
+  });
+
+  // Bidirectional pass: inspect prev <-> curr <-> next to protect smooth gentle motion
+  // while catching sharp zero-dip true deadframes.
+  const refined = [...firstPass];
+  const frames = scanResult.frames;
+  for (let i = 1; i + 1 < frames.length; i += 1) {
+    const f = frames[i];
+    const p = frames[i - 1];
+    const n = frames[i + 1];
+    const cls = firstPass[i];
+
+    if (cls === "deadframe") {
+      const prevCamAligned =
+        f.cameraShiftPx >= 0.05 &&
+        p.cameraShiftPx >= 0.05 &&
+        f.cameraDx * p.cameraDx + f.cameraDy * p.cameraDy > 0.0015;
+      const nextCamAligned =
+        f.cameraShiftPx >= 0.05 &&
+        n.cameraShiftPx >= 0.05 &&
+        f.cameraDx * n.cameraDx + f.cameraDy * n.cameraDy > 0.0015;
+
+      if (prevCamAligned || nextCamAligned) {
+        refined[i] =
+          f.residualMotion >= profile.motionResidual * 0.55 ||
+          f.peakBlockResidual >= profile.peakMicroMotion * 0.55
+            ? "active"
+            : "camera_only";
+        continue;
+      }
+
+      const neighborMin = Math.min(p.residualMotion, n.residualMotion);
+      const neighborMax = Math.max(p.residualMotion, n.residualMotion);
+      const gentleContinuous =
+        f.residualMotion >= Math.max(profile.motionResidual * 0.45, 0.08) &&
+        f.peakBlockResidual >= Math.max(profile.peakMicroMotion * 0.45, 0.20) &&
+        f.lumaMadPct >= 0.08 &&
+        (neighborMin >= 0.08 || (neighborMax > 0 && f.residualMotion >= neighborMax * 0.25));
+      if (gentleContinuous) {
+        refined[i] = "active";
+        continue;
+      }
+    } else if (cls === "active") {
+      const neighborStrong =
+        p.residualMotion >= 1.5 &&
+        n.residualMotion >= 1.5 &&
+        p.lumaMadPct >= 0.4 &&
+        n.lumaMadPct >= 0.4;
+      const sharpDip =
+        f.residualMotion <= profile.motionResidual * 1.4 &&
+        f.residualMotion < Math.min(p.residualMotion, n.residualMotion) * 0.08 &&
+        f.cameraShiftPx < 0.03 &&
+        f.lumaMadPct < 0.06;
+      if (neighborStrong && sharpDip) {
+        refined[i] = "deadframe";
+      }
+    }
+  }
+
+  return frames.map((f, idx) => {
+    const autoClass = refined[idx];
+    const autoMarkedDead =
+      autoClass === "deadframe" ||
+      (flagLightOnly && autoClass === "light_only") ||
+      (flagCameraOnly && autoClass === "camera_only");
+
+    const hasOverride = Object.prototype.hasOwnProperty.call(manualOverrides, f.frameIndex);
+    const isMarkedDead = hasOverride ? manualOverrides[f.frameIndex] : autoMarkedDead;
+
+    return {
+      raw: f,
+      autoClass,
+      autoMarkedDead,
+      isMarkedDead,
+      hasOverride,
+    };
+  });
+}
+
+function classDisplayLabel(cls: FrameMotionClass): string {
+  switch (cls) {
+    case "deadframe":
+      return "Deadframe";
+    case "light_only":
+      return "Light Only";
+    case "camera_only":
+      return "Camera Only";
+    case "scene_cut":
+      return "Scene Cut";
+    default:
+      return "Active";
+  }
+}
+
+function classColorVar(cls: FrameMotionClass): string {
+  switch (cls) {
+    case "deadframe":
+      return "var(--status-error)";
+    case "light_only":
+      return "var(--status-warning)";
+    case "camera_only":
+      return "var(--accent-highlight)";
+    case "scene_cut":
+      return "var(--status-cut)";
+    default:
+      return "var(--status-ready)";
+  }
+}
+
+export function DetectFrameView({
+  isActive,
+  incomingClips,
+  onSendToRenderQueue,
+  onLog,
+  isTauri,
+}: DetectFrameViewProps) {
+  const [batchItems, setBatchItems] = useState<DetectBatchItem[]>([]);
+  const [activeClipId, setActiveClipId] = useState<string | null>(null);
+
+  const [scanning, setScanning] = useState(false);
+  const [batchScanLabel, setBatchScanLabel] = useState<string | null>(null);
+  const [scanProgress, setScanProgress] = useState<DetectScanProgress | null>(null);
+
+  const [currentFrame, setCurrentFrame] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [compareMode, setCompareMode] = useState<"none" | "prev" | "next">("none");
+  const [showOverlay, setShowOverlay] = useState(true);
+  const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
+  const [loadingLazyFrame, setLoadingLazyFrame] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  // Instant 0ms detection tuning (applies live across every scanned video in the batch!)
+  const [sensitivity, setSensitivity] = useState<SensitivityPreset>("balanced");
+  const [flagLightOnly, setFlagLightOnly] = useState(false);
+  const [flagCameraOnly, setFlagCameraOnly] = useState(false);
+  const [listFilter, setListFilter] = useState<FrameListFilter>("flagged");
+
+  // Export state
+  const [repairMode, setRepairMode] = useState<"interpolate" | "drop">("interpolate");
+  const [exportCodec, setExportCodec] = useState<"h264" | "hevc" | "prores">("h264");
+  const [exportTargetHeight, setExportTargetHeight] = useState<number>(0);
+  const [exportTargetFps, setExportTargetFps] = useState<number>(0);
+  const [exportAudio, setExportAudio] = useState<AudioMode>("copy");
+  const [exportCrf, setExportCrf] = useState(16);
+  const [outputDir, setOutputDir] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [batchExportLabel, setBatchExportLabel] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<DetectExportProgress | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const lastIncomingSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stripContainerRef = useRef<HTMLDivElement | null>(null);
+  const isScrubbingRef = useRef(false);
+  const preloadedSetRef = useRef<Set<string>>(new Set());
+  const lazyRequestedRef = useRef<Set<string>>(new Set());
+  const batchCancelRef = useRef(false);
+
+  const batchItemsRef = useRef(batchItems);
+  batchItemsRef.current = batchItems;
+  const activeClipIdRef = useRef(activeClipId);
+  activeClipIdRef.current = activeClipId;
+  const sensitivityRef = useRef(sensitivity);
+  sensitivityRef.current = sensitivity;
+  const flagLightOnlyRef = useRef(flagLightOnly);
+  flagLightOnlyRef.current = flagLightOnly;
+  const flagCameraOnlyRef = useRef(flagCameraOnly);
+  flagCameraOnlyRef.current = flagCameraOnly;
+
+  const activeItem = useMemo(
+    () => batchItems.find((item) => item.id === activeClipId) ?? batchItems[0] ?? null,
+    [activeClipId, batchItems]
+  );
+  const scanResult = activeItem?.scanResult ?? null;
+  const scanResultRef = useRef(scanResult);
+  scanResultRef.current = scanResult;
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  }, []);
+
+  // Subscribe to backend scan & export progress events
+  useEffect(() => {
+    if (!isTauri) return;
+    let disposed = false;
+    let unScan: (() => void) | undefined;
+    let unExp: (() => void) | undefined;
+
+    subscribeDetectProgress((ev) => {
+      if (!disposed) setScanProgress(ev);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unScan = fn;
+      })
+      .catch(() => {});
+
+    subscribeDetectExportProgress((ev) => {
+      if (!disposed) setExportProgress(ev);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unExp = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unScan?.();
+      unExp?.();
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, [isTauri]);
+
+  // Pause preview playback if user switches to another tab
+  useEffect(() => {
+    if (!isActive && isPlaying) {
+      setIsPlaying(false);
+    }
+  }, [isActive, isPlaying]);
+
+  const patchBatchItem = useCallback(
+    (id: string, patch: Partial<DetectBatchItem>) => {
+      setBatchItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      );
+    },
+    []
+  );
+
+  // Scans one specific item in the batch queue and stores its scanResult on that item.
+  const scanSingleItem = useCallback(
+    async (item: DetectBatchItem, isPartOfBatch = false): Promise<DetectScanResult | null> => {
+      if (!isTauri) {
+        patchBatchItem(item.id, {
+          status: "error",
+          errorMessage: "Detect Frame requires the Motiq desktop app.",
+        });
+        return null;
+      }
+
+      patchBatchItem(item.id, { status: "scanning", errorMessage: null });
+      setScanProgress(null);
+
+      try {
+        const res = await scanDetectFrames({
+          sourcePath: item.sourcePath,
+          startSec: item.startSec,
+          endSec: item.endSec,
+          exactFrames: item.exactFrames,
+        });
+        patchBatchItem(item.id, {
+          status: "ready",
+          scanResult: res,
+          manualOverrides: {},
+          exportResult: null,
+          errorMessage: null,
+        });
+        const evals = evaluateScanFrames(
+          res,
+          sensitivityRef.current,
+          flagLightOnlyRef.current,
+          flagCameraOnlyRef.current,
+          {}
+        );
+        const deadInit = evals.filter((e) => e.isMarkedDead).length;
+        if (!isPartOfBatch) {
+          showToast(
+            `Scanned ${res.totalFrames} frames in ${(res.elapsedMs / 1000).toFixed(1)}s (${deadInit} dead)`
+          );
+        }
+        onLog(
+          "info",
+          `Detect Frame scanned ${item.label}: ${res.totalFrames} frames, ${deadInit} deadframes`
+        );
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.toLowerCase().includes("cancelled")) {
+          patchBatchItem(item.id, {
+            status: item.scanResult ? "ready" : "queued",
+            errorMessage: null,
+          });
+          if (!isPartOfBatch) showToast("Scan cancelled");
+        } else {
+          patchBatchItem(item.id, { status: "error", errorMessage: msg });
+          onLog("error", `Detect Frame scan failed (${item.label}): ${msg}`);
+        }
+        return null;
+      }
+    },
+    [isTauri, onLog, patchBatchItem, showToast]
+  );
+
+  // Sequentially scans a list of batch items (used by "Scan All", multi-drop, and Clip Cutter batch handoff).
+  const runBatchScan = useCallback(
+    async (itemsToScan: DetectBatchItem[]) => {
+      if (itemsToScan.length === 0 || scanning || exporting) return;
+      batchCancelRef.current = false;
+      setIsPlaying(false);
+      setScanning(true);
+
+      let completed = 0;
+      try {
+        for (let i = 0; i < itemsToScan.length; i += 1) {
+          if (batchCancelRef.current) break;
+          const target = itemsToScan[i];
+          setActiveClipId(target.id);
+          setCurrentFrame(0);
+          setBatchScanLabel(
+            itemsToScan.length > 1
+              ? `Scanning ${i + 1}/${itemsToScan.length}: ${target.label}`
+              : `Scanning: ${target.label}`
+          );
+          const res = await scanSingleItem(target, itemsToScan.length > 1);
+          if (res) completed += 1;
+          if (batchCancelRef.current) break;
+        }
+        if (itemsToScan.length > 1) {
+          showToast(
+            batchCancelRef.current
+              ? `Batch scan stopped (${completed}/${itemsToScan.length} scanned)`
+              : `Batch scan complete (${completed}/${itemsToScan.length} videos ready)`
+          );
+        }
+      } finally {
+        setScanning(false);
+        setBatchScanLabel(null);
+        setScanProgress(null);
+      }
+    },
+    [exporting, scanSingleItem, scanning, showToast]
+  );
+
+  const enqueueClips = useCallback(
+    (clips: DetectClipHandoff[], autoScan: boolean) => {
+      if (clips.length === 0) return;
+      const newItems: DetectBatchItem[] = clips.map((c) => ({
+        id: c.id,
+        label: c.label,
+        sourcePath: c.sourcePath,
+        startSec: c.startSec,
+        endSec: c.endSec,
+        exactFrames: c.exactFrames ?? null,
+        status: "queued",
+        scanResult: null,
+        manualOverrides: {},
+        exportResult: null,
+        errorMessage: null,
+      }));
+
+      setBatchItems((prev) => [...prev, ...newItems]);
+      if (!activeClipIdRef.current) {
+        setActiveClipId(newItems[0].id);
+        setCurrentFrame(0);
+      }
+
+      if (autoScan && !scanning && !exporting) {
+        // Select first newly added clip and scan all newly added clips right away
+        setActiveClipId(newItems[0].id);
+        setCurrentFrame(0);
+        void runBatchScan(newItems);
+      } else {
+        showToast(`Added ${newItems.length} ${newItems.length === 1 ? "video" : "videos"} to queue`);
+      }
+    },
+    [exporting, runBatchScan, scanning, showToast]
+  );
+
+  // Accept zero-export handoff clips from Scene Split, Clip Cutter, or multi-file native drag-and-drop
+  useEffect(() => {
+    if (!incomingClips || incomingClips.seq === lastIncomingSeqRef.current) return;
+    lastIncomingSeqRef.current = incomingClips.seq;
+    if (incomingClips.clips.length === 0) return;
+
+    const defaults = incomingClips.clips.find((c) => c.exportDefaults)?.exportDefaults;
+    if (defaults) {
+      if (defaults.codec) setExportCodec(defaults.codec);
+      if (typeof defaults.crf === "number" && Number.isFinite(defaults.crf)) {
+        setExportCrf(Math.max(10, Math.min(30, Math.round(defaults.crf))));
+      }
+      if (typeof defaults.targetHeight === "number" && Number.isFinite(defaults.targetHeight)) {
+        setExportTargetHeight(Math.max(0, Math.round(defaults.targetHeight)));
+      }
+      if (typeof defaults.targetFps === "number" && Number.isFinite(defaults.targetFps)) {
+        setExportTargetFps(Math.max(0, defaults.targetFps));
+      }
+      if (defaults.audioMode) setExportAudio(defaults.audioMode);
+      if (typeof defaults.outputDir === "string") setOutputDir(defaults.outputDir);
+
+      const parts: string[] = [];
+      if (defaults.targetHeight && defaults.targetHeight > 0) parts.push(`${defaults.targetHeight}p`);
+      if (defaults.targetFps && defaults.targetFps > 0) parts.push(`${defaults.targetFps}fps`);
+      if (defaults.codec && defaults.codec !== "h264") parts.push(defaults.codec.toUpperCase());
+      if (defaults.outputDir) parts.push("custom folder");
+      if (parts.length > 0) {
+        const summary = `Synced export settings: ${parts.join(" · ")}`;
+        showToast(summary);
+        onLog("info", `Detect Frame ${summary.toLowerCase()}`);
+      }
+    }
+
+    enqueueClips(incomingClips.clips, true);
+  }, [enqueueClips, incomingClips, onLog, showToast]);
+
+  const handleOpenPicker = async () => {
+    if (!isTauri) return;
+    const picked = await pickVideoFiles();
+    if (picked.length === 0) return;
+    const now = Date.now();
+    const clips: DetectClipHandoff[] = picked.map((p, i) => ({
+      id: `file-${now}-${i}`,
+      label: extractName(p),
+      sourcePath: p,
+      startSec: null,
+      endSec: null,
+    }));
+    enqueueClips(clips, true);
+  };
+
+  // Evaluate frames for the currently selected clip (<1ms instant update)
+  const evaluatedFrames = useMemo(
+    () =>
+      evaluateScanFrames(
+        scanResult,
+        sensitivity,
+        flagLightOnly,
+        flagCameraOnly,
+        activeItem?.manualOverrides ?? {}
+      ),
+    [activeItem?.manualOverrides, flagCameraOnly, flagLightOnly, scanResult, sensitivity]
+  );
+
+  // Per-batch-item flagged deadframe counts (updates live when rules change!)
+  const batchDeadCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of batchItems) {
+      if (!item.scanResult) continue;
+      const evals = evaluateScanFrames(
+        item.scanResult,
+        sensitivity,
+        flagLightOnly,
+        flagCameraOnly,
+        item.manualOverrides
+      );
+      counts[item.id] = evals.filter((e) => e.isMarkedDead).length;
+    }
+    return counts;
+  }, [batchItems, flagCameraOnly, flagLightOnly, sensitivity]);
+
+  const stats = useMemo(() => {
+    let flagged = 0;
+    let dead = 0;
+    let light = 0;
+    let camera = 0;
+    let cut = 0;
+    let manual = 0;
+    for (const item of evaluatedFrames) {
+      if (item.isMarkedDead) flagged += 1;
+      if (item.autoClass === "deadframe") dead += 1;
+      else if (item.autoClass === "light_only") light += 1;
+      else if (item.autoClass === "camera_only") camera += 1;
+      else if (item.autoClass === "scene_cut") cut += 1;
+      if (item.hasOverride) manual += 1;
+    }
+    return { flagged, dead, light, camera, cut, manual };
+  }, [evaluatedFrames]);
+
+  const flaggedIndices = useMemo(
+    () => evaluatedFrames.filter((e) => e.isMarkedDead).map((e) => e.raw.frameIndex),
+    [evaluatedFrames]
+  );
+
+  const filteredList = useMemo(() => {
+    return evaluatedFrames.filter((e) => {
+      if (listFilter === "flagged") return e.isMarkedDead;
+      if (listFilter === "manual") return e.hasOverride;
+      return e.autoClass === listFilter;
+    });
+  }, [evaluatedFrames, listFilter]);
+
+  const safeFrame =
+    scanResult && scanResult.totalFrames > 0
+      ? Math.max(0, Math.min(scanResult.totalFrames - 1, currentFrame))
+      : 0;
+  const activeEval = evaluatedFrames[safeFrame] ?? null;
+  const prevEval = safeFrame > 0 ? (evaluatedFrames[safeFrame - 1] ?? null) : null;
+  const nextEval =
+    scanResult && safeFrame + 1 < scanResult.totalFrames
+      ? (evaluatedFrames[safeFrame + 1] ?? null)
+      : null;
+  const displayFrameIdx =
+    compareMode === "prev" && safeFrame > 0
+      ? safeFrame - 1
+      : compareMode === "next" && scanResult && safeFrame + 1 < scanResult.totalFrames
+        ? safeFrame + 1
+        : safeFrame;
+
+  // Lazy-extract preview JPEG on demand for frames beyond eager previewCount (long videos)
+  useEffect(() => {
+    if (!scanResult || !isTauri) return;
+    if (displayFrameIdx < scanResult.previewCount) return;
+    const key = `${scanResult.sessionId}:${displayFrameIdx}`;
+    if (lazyRequestedRef.current.has(key)) return;
+
+    lazyRequestedRef.current.add(key);
+    setLoadingLazyFrame(true);
+    void ensureDetectPreviewFrame(scanResult.sessionId, displayFrameIdx)
+      .then(() => setPreviewRefreshNonce((n) => n + 1))
+      .catch(() => {})
+      .finally(() => setLoadingLazyFrame(false));
+  }, [displayFrameIdx, isTauri, scanResult]);
+
+  // Preload neighboring preview frames into browser memory for instant 0ms A/D stepping & playback
+  useEffect(() => {
+    if (!scanResult) return;
+    const base = scanResult.previewBaseUrl;
+    const lo = Math.max(0, safeFrame - 3);
+    const hi = Math.min(scanResult.previewCount - 1, safeFrame + 8);
+    for (let i = lo; i <= hi; i += 1) {
+      const url = `${base}/${i}`;
+      if (!preloadedSetRef.current.has(url)) {
+        preloadedSetRef.current.add(url);
+        const img = new Image();
+        img.src = url;
+      }
+    }
+  }, [safeFrame, scanResult]);
+
+  // Playback loop at source FPS
+  useEffect(() => {
+    if (!isPlaying || !scanResult || scanResult.totalFrames <= 1) return;
+    const intervalMs = Math.max(12, Math.round(1000 / Math.max(1, scanResult.sourceFps)));
+    const id = window.setInterval(() => {
+      setCurrentFrame((prev) => {
+        if (prev + 1 >= scanResult.totalFrames) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [isPlaying, scanResult]);
+
+  // Draw color-coded frame strip onto canvas in <1ms
+  useEffect(() => {
+    const canvas = stripCanvasRef.current;
+    if (!canvas || !scanResult || evaluatedFrames.length === 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, width, height);
+    const total = evaluatedFrames.length;
+    const barW = Math.max(1.5 * dpr, width / total);
+
+    for (let i = 0; i < total; i += 1) {
+      const item = evaluatedFrames[i];
+      const x = (i / total) * width;
+
+      if (item.isMarkedDead) {
+        ctx.fillStyle = "#d16e76";
+        ctx.fillRect(x, 4 * dpr, barW, height - 8 * dpr);
+      } else if (item.autoClass === "light_only") {
+        ctx.fillStyle = "rgba(191, 160, 90, 0.72)";
+        ctx.fillRect(x, height * 0.42, barW, height * 0.45);
+      } else if (item.autoClass === "camera_only") {
+        ctx.fillStyle = "rgba(107, 166, 200, 0.72)";
+        ctx.fillRect(x, height * 0.42, barW, height * 0.45);
+      } else if (item.autoClass === "scene_cut") {
+        ctx.fillStyle = "#8cb0c7";
+        ctx.fillRect(x, 0, Math.max(2 * dpr, barW), height);
+      }
+
+      if (item.hasOverride) {
+        ctx.fillStyle = item.isMarkedDead ? "#f4f8fb" : "#56a881";
+        ctx.fillRect(x, 0, Math.max(2.5 * dpr, barW), 3 * dpr);
+      }
+    }
+
+    // Playhead line
+    const phX = ((safeFrame + 0.5) / total) * width;
+    ctx.fillStyle = "#f4f8fb";
+    ctx.fillRect(phX - 1 * dpr, 0, 2 * dpr, height);
+  }, [evaluatedFrames, safeFrame, scanResult]);
+
+  const toggleManualFrame = useCallback(
+    (frameIndex: number) => {
+      if (!activeItem) return;
+      if (frameIndex === 0) {
+        showToast("Frame 0 is the reference anchor and stays active");
+        return;
+      }
+      const target = evaluatedFrames[frameIndex];
+      if (!target) return;
+      const nextDead = !target.isMarkedDead;
+      setBatchItems((prev) =>
+        prev.map((item) => {
+          if (item.id !== activeItem.id) return item;
+          const copy = { ...item.manualOverrides };
+          if (nextDead === target.autoMarkedDead) {
+            delete copy[frameIndex];
+          } else {
+            copy[frameIndex] = nextDead;
+          }
+          return { ...item, manualOverrides: copy };
+        })
+      );
+      showToast(
+        nextDead
+          ? `Frame #${frameIndex} marked as Deadframe (manual)`
+          : `Frame #${frameIndex} restored to Active (manual)`
+      );
+    },
+    [activeItem, evaluatedFrames, showToast]
+  );
+
+  const jumpFlagged = useCallback(
+    (dir: -1 | 1) => {
+      if (flaggedIndices.length === 0) {
+        showToast("No flagged deadframes to jump to");
+        return;
+      }
+      setIsPlaying(false);
+      if (dir > 0) {
+        const next = flaggedIndices.find((idx) => idx > safeFrame) ?? flaggedIndices[0];
+        setCurrentFrame(next);
+      } else {
+        let prev = flaggedIndices[flaggedIndices.length - 1];
+        for (let i = flaggedIndices.length - 1; i >= 0; i -= 1) {
+          if (flaggedIndices[i] < safeFrame) {
+            prev = flaggedIndices[i];
+            break;
+          }
+        }
+        setCurrentFrame(prev);
+      }
+    },
+    [flaggedIndices, safeFrame, showToast]
+  );
+
+  // Keyboard shortcuts active ONLY when Detect Frame tab is visible
+  useEffect(() => {
+    if (!isActive) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (!scanResultRef.current) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+      const total = scanResultRef.current.totalFrames;
+
+      if (key === "a" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        setIsPlaying(false);
+        if (event.shiftKey) {
+          jumpFlagged(-1);
+        } else {
+          setCurrentFrame((c) => Math.max(0, c - 1));
+        }
+      } else if (key === "d" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setIsPlaying(false);
+        if (event.shiftKey) {
+          jumpFlagged(1);
+        } else {
+          setCurrentFrame((c) => Math.min(total - 1, c + 1));
+        }
+      } else if (key === "j") {
+        event.preventDefault();
+        jumpFlagged(-1);
+      } else if (key === "k") {
+        event.preventDefault();
+        jumpFlagged(1);
+      } else if (key === "w") {
+        event.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (key === "x" || event.code === "Space") {
+        event.preventDefault();
+        toggleManualFrame(safeFrame);
+      } else if (key === "o") {
+        event.preventDefault();
+        setShowOverlay((v) => !v);
+      } else if (key === "v" && !event.repeat) {
+        event.preventDefault();
+        setCompareMode("prev");
+      } else if (key === "b" && !event.repeat) {
+        event.preventDefault();
+        setCompareMode("next");
+      }
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      const k = event.key.toLowerCase();
+      if (k === "v" || k === "b") {
+        setCompareMode("none");
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [isActive, jumpFlagged, safeFrame, toggleManualFrame]);
+
+  const scrubStrip = (clientX: number) => {
+    const el = stripContainerRef.current;
+    if (!el || !scanResult || scanResult.totalFrames <= 1) return;
+    const rect = el.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    const idx = Math.min(scanResult.totalFrames - 1, Math.floor(frac * scanResult.totalFrames));
+    setIsPlaying(false);
+    setCurrentFrame(idx);
+  };
+
+  const handleStripPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    isScrubbingRef.current = true;
+    scrubStrip(e.clientX);
+  };
+  const handleStripPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isScrubbingRef.current) return;
+    scrubStrip(e.clientX);
+  };
+  const handleStripPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (isScrubbingRef.current) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+      isScrubbingRef.current = false;
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!scanResult || evaluatedFrames.length === 0) return;
+    const header =
+      "frame_index,timestamp_sec,auto_class,marked_dead,manual_override,residual_motion,peak_block_residual,camera_shift_px,camera_dx,camera_dy,luma_mad_pct,global_zncc";
+    const rows = evaluatedFrames.map((e) =>
+      [
+        e.raw.frameIndex,
+        e.raw.timestampSec.toFixed(4),
+        e.autoClass,
+        e.isMarkedDead ? "true" : "false",
+        e.hasOverride ? "true" : "false",
+        e.raw.residualMotion.toFixed(3),
+        e.raw.peakBlockResidual.toFixed(3),
+        e.raw.cameraShiftPx.toFixed(3),
+        e.raw.cameraDx.toFixed(3),
+        e.raw.cameraDy.toFixed(3),
+        e.raw.lumaMadPct.toFixed(3),
+        e.raw.globalZncc.toFixed(4),
+      ].join(",")
+    );
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${extractName(scanResult.sourcePath).replace(/\.[^.]+$/, "")}_detect_frames.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Exported frame analysis CSV");
+  };
+
+  // Exports either a single selected clip OR the entire batch queue (auto-scanning any unscanned items first!).
+  const runExport = async (mode: "single" | "all") => {
+    if (!isTauri || exporting || scanning) return;
+    const targets =
+      mode === "single"
+        ? activeItem
+          ? [activeItem]
+          : []
+        : batchItemsRef.current.filter((item) => item.status !== "done");
+    const finalTargets =
+      mode === "all" && targets.length === 0 ? batchItemsRef.current : targets;
+    if (finalTargets.length === 0) return;
+
+    batchCancelRef.current = false;
+    setIsPlaying(false);
+    setExporting(true);
+    setExportProgress(null);
+
+    let doneCount = 0;
+    try {
+      for (let i = 0; i < finalTargets.length; i += 1) {
+        if (batchCancelRef.current) break;
+
+        // Read freshest item state (in case manualOverrides or scanResult updated)
+        const latest =
+          batchItemsRef.current.find((b) => b.id === finalTargets[i].id) ?? finalTargets[i];
+        setActiveClipId(latest.id);
+        setCurrentFrame(0);
+
+        let itemScan = latest.scanResult;
+        if (!itemScan) {
+          setBatchExportLabel(
+            `Scanning ${i + 1}/${finalTargets.length}: ${latest.label}`
+          );
+          itemScan = await scanSingleItem(latest, true);
+          if (!itemScan || batchCancelRef.current) continue;
+        }
+
+        const latestAfterScan =
+          batchItemsRef.current.find((b) => b.id === latest.id) ?? latest;
+        const evals = evaluateScanFrames(
+          itemScan,
+          sensitivityRef.current,
+          flagLightOnlyRef.current,
+          flagCameraOnlyRef.current,
+          latestAfterScan.manualOverrides
+        );
+        const deadIndices = evals
+          .filter((e) => e.isMarkedDead)
+          .map((e) => e.raw.frameIndex);
+
+        patchBatchItem(latest.id, { status: "exporting", errorMessage: null });
+        setBatchExportLabel(
+          finalTargets.length > 1
+            ? `Exporting ${i + 1}/${finalTargets.length}: ${latest.label}`
+            : `Exporting: ${latest.label}`
+        );
+        setExportProgress(null);
+
+        try {
+          const res = await exportDetectCleanedVideo({
+            sourcePath: itemScan.sourcePath,
+            startSec:
+              latest.startSec ?? (itemScan.startSec > 0.0001 ? itemScan.startSec : null),
+            endSec: latest.endSec ?? null,
+            totalFrames: itemScan.totalFrames,
+            deadFrameIndices: deadIndices,
+            repairMode,
+            outputDir,
+            codec: exportCodec,
+            audioMode: exportAudio,
+            crf: exportCrf,
+            targetHeight: exportTargetHeight,
+            targetFps: exportTargetFps,
+          });
+          patchBatchItem(latest.id, {
+            status: "done",
+            exportResult: res,
+            errorMessage: null,
+          });
+          doneCount += 1;
+          onLog(
+            "success",
+            `Detect Frame exported ${extractName(res.outputPath)} (${res.repairedFrames} frames ${res.repairMode === "drop" ? "dropped" : "repaired"} via ${res.engineUsed})`
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.toLowerCase().includes("cancelled")) {
+            patchBatchItem(latest.id, { status: "ready", errorMessage: null });
+            batchCancelRef.current = true;
+            break;
+          }
+          patchBatchItem(latest.id, { status: "error", errorMessage: msg });
+          onLog("error", `Detect Frame export failed (${latest.label}): ${msg}`);
+        }
+      }
+
+      if (batchCancelRef.current) {
+        showToast(
+          finalTargets.length > 1
+            ? `Batch export cancelled (${doneCount}/${finalTargets.length} done)`
+            : "Export cancelled"
+        );
+      } else if (finalTargets.length > 1) {
+        showToast(`Batch export complete (${doneCount}/${finalTargets.length} videos)`);
+      } else if (doneCount === 1) {
+        showToast("Export complete");
+      }
+    } finally {
+      setExporting(false);
+      setBatchExportLabel(null);
+      setExportProgress(null);
+    }
+  };
+
+  const unscannedItems = useMemo(
+    () => batchItems.filter((item) => !item.scanResult && item.status !== "scanning"),
+    [batchItems]
+  );
+  const exportedPaths = useMemo(
+    () =>
+      batchItems
+        .map((item) => item.exportResult?.outputPath ?? null)
+        .filter((p): p is string => Boolean(p)),
+    [batchItems]
+  );
+
+  const previewImgUrl = scanResult
+    ? `${scanResult.previewBaseUrl}/${displayFrameIdx}${previewRefreshNonce ? `?r=${previewRefreshNonce}` : ""}`
+    : "";
+
+  const busy = scanning || exporting;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      {/* Center Preview & Frame Strip Stage */}
+      <section
+        aria-label="Detect Frame visual verifier"
+        className="flex min-w-0 shrink-0 flex-col overflow-hidden lg:min-h-0 lg:flex-1"
+      >
+        {/* Top Bar: 1 consistent non-wrapping row matching Clip Cutter */}
+        <div
+          className="frame-tick-ruler flex h-12 shrink-0 flex-nowrap items-center justify-between gap-2.5 border-b px-4"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <h1 className="font-display shrink-0 text-[16px] font-semibold tracking-[-0.015em]">
+              Detect Frame
+            </h1>
+            {batchItems.length > 0 && (
+              <span
+                className="font-mono-tabular shrink-0 rounded-[4px] border px-2 py-0.5 text-[11px]"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {batchItems.length} {batchItems.length === 1 ? "video" : "videos"}
+              </span>
+            )}
+            {scanResult && (
+              <span
+                className="font-mono-tabular min-w-0 truncate rounded-[4px] border px-2 py-0.5 text-[11px]"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+                title={scanResult.sourcePath}
+              >
+                {scanResult.width}x{scanResult.height} · {Number(scanResult.sourceFps.toFixed(3))}{" "}
+                fps · {scanResult.totalFrames}f
+                {activeItem && activeItem.startSec !== null && activeItem.endSec !== null
+                  ? ` · Cut ${formatTimecode(activeItem.startSec)}-${formatTimecode(activeItem.endSec)}`
+                  : ""}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 flex-nowrap items-center gap-2">
+            {scanResult && (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={showOverlay}
+                  title="Show camera pan vector and localized motion blocks (O)"
+                  onClick={() => setShowOverlay((v) => !v)}
+                  className="btn-quiet flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[11px] font-medium"
+                  style={
+                    showOverlay
+                      ? { backgroundColor: "var(--bg-active)", color: "var(--accent-highlight)" }
+                      : undefined
+                  }
+                >
+                  {showOverlay ? <Eye size={13} /> : <EyeSlash size={13} />}
+                  <span>Overlay</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={safeFrame === 0}
+                  onMouseDown={() => setCompareMode("prev")}
+                  onMouseUp={() => setCompareMode("none")}
+                  onMouseLeave={() => setCompareMode("none")}
+                  title="Hold (or hold V key) to compare with previous frame (N-1)"
+                  className="btn-quiet flex h-8 items-center gap-1 rounded-[7px] px-2 text-[11px] font-medium"
+                  style={
+                    compareMode === "prev"
+                      ? { backgroundColor: "var(--bg-active)", color: "var(--text-primary)" }
+                      : undefined
+                  }
+                >
+                  <Swap size={13} />
+                  <span>Prev [V]</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!scanResult || safeFrame + 1 >= scanResult.totalFrames}
+                  onMouseDown={() => setCompareMode("next")}
+                  onMouseUp={() => setCompareMode("none")}
+                  onMouseLeave={() => setCompareMode("none")}
+                  title="Hold (or hold B key) to compare with next frame (N+1)"
+                  className="btn-quiet flex h-8 items-center gap-1 rounded-[7px] px-2 text-[11px] font-medium"
+                  style={
+                    compareMode === "next"
+                      ? { backgroundColor: "var(--bg-active)", color: "var(--text-primary)" }
+                      : undefined
+                  }
+                >
+                  <Swap size={13} />
+                  <span>Next [B]</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              disabled={busy || !isTauri}
+              onClick={() => void handleOpenPicker()}
+              className="btn-secondary flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium"
+            >
+              {batchItems.length > 0 ? (
+                <Plus size={14} aria-hidden="true" />
+              ) : (
+                <FolderOpen size={14} aria-hidden="true" />
+              )}
+              <span>{batchItems.length > 0 ? "Add Videos" : "Open Videos"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Exact-Frame Video Preview Viewport */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isDragOver) setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOver(false);
+          }}
+          className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden p-3"
+          style={{
+            backgroundColor: "var(--bg-viewport)",
+            outline: isDragOver ? "2px dashed var(--accent-highlight)" : "none",
+            outlineOffset: "-8px",
+          }}
+        >
+          {scanning || activeItem?.status === "scanning" ? (
+            <div className="flex w-full max-w-sm flex-col items-center gap-3 px-4 text-center">
+              <SpinnerGap
+                size={26}
+                className="animate-spin"
+                style={{ color: "var(--accent-highlight)" }}
+              />
+              <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
+                {batchScanLabel ??
+                  scanProgress?.message ??
+                  "Analyzing camera motion, lighting & residual structure..."}
+              </p>
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: "var(--bg-surface)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-150"
+                  style={{
+                    width: `${Math.max(4, Math.min(100, scanProgress?.percent ?? 4))}%`,
+                    backgroundColor: "var(--accent-highlight)",
+                  }}
+                />
+              </div>
+              <p className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {(scanProgress?.percent ?? 0).toFixed(1)}%
+                {scanProgress && scanProgress.scanFps > 0
+                  ? ` / ${scanProgress.scanFps.toFixed(0)} fps`
+                  : ""}
+                {scanProgress
+                  ? ` · ${scanProgress.deadCount} dead · ${scanProgress.lightCount} light · ${scanProgress.cameraCount} cam`
+                  : ""}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  batchCancelRef.current = true;
+                  void cancelDetectScan();
+                }}
+                className="btn-secondary mt-1 h-8 rounded-[6px] px-3 text-[12px] font-medium"
+              >
+                Cancel Scan
+              </button>
+            </div>
+          ) : activeItem?.errorMessage ? (
+            <div
+              role="alert"
+              className="flex max-w-md flex-col items-center gap-2 rounded-[8px] border px-4 py-3 text-center text-[12px]"
+              style={{
+                backgroundColor: "var(--status-error-bg)",
+                borderColor: "var(--status-error)",
+                color: "var(--status-error)",
+              }}
+            >
+              <span>{activeItem.errorMessage}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void runBatchScan([activeItem])}
+                className="btn-secondary h-7 rounded-[5px] px-2.5 text-[11px] font-medium"
+              >
+                Retry Scan
+              </button>
+            </div>
+          ) : !scanResult ? (
+            <div className="flex flex-col items-center px-6 py-10 text-center">
+              <Scan size={36} style={{ color: "var(--text-muted)" }} aria-hidden="true" />
+              <h2
+                className="font-display mt-3 text-[16px] font-semibold"
+                style={{ color: "#e4e8ee" }}
+              >
+                {activeItem
+                  ? `Ready to scan ${activeItem.label}`
+                  : "Detect deadframes accurately across one or multiple videos"}
+              </h2>
+              <p className="mt-1.5 max-w-md text-[12px]" style={{ color: "var(--text-muted)" }}>
+                {activeItem
+                  ? "Click Scan Now to inspect every frame of this clip with bidirectional prev/next verification."
+                  : "Drop or open multiple videos here, or send marked cuts directly from Clip Cutter with zero export. Every frame is separated into Deadframe, Light Only, Camera Only, and Active motion."}
+              </p>
+              {activeItem ? (
+                <button
+                  type="button"
+                  disabled={!isTauri || busy}
+                  onClick={() => void runBatchScan([activeItem])}
+                  className="btn-primary mt-5 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
+                >
+                  <Scan size={16} aria-hidden="true" />
+                  <span>Scan Clip Now</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!isTauri}
+                  onClick={() => void handleOpenPicker()}
+                  className="btn-primary mt-5 flex h-10 items-center gap-2 rounded-[7px] px-4 text-[13px] font-semibold"
+                >
+                  <FolderOpen size={16} aria-hidden="true" />
+                  <span>Open Videos to Scan</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="relative flex max-h-full max-w-full items-center justify-center">
+              <img
+                src={previewImgUrl}
+                alt={`Frame ${displayFrameIdx}`}
+                draggable={false}
+                className="max-h-[calc(100vh-270px)] max-w-full rounded-[4px] bg-black object-contain select-none"
+              />
+
+              {/* Motion Residual & Camera Motion Vector SVG Overlay */}
+              {showOverlay && compareMode === "none" && activeEval && (
+                <svg
+                  viewBox="0 0 1600 900"
+                  preserveAspectRatio="none"
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                  aria-hidden="true"
+                >
+                  {activeEval.raw.hotBlocks.map((b) => {
+                    const high = b.residual >= THRESHOLD_PROFILES[sensitivity].motionResidual;
+                    return (
+                      <rect
+                        key={`${b.col}-${b.row}`}
+                        x={b.col * 100 + 3}
+                        y={b.row * 100 + 3}
+                        width={94}
+                        height={94}
+                        rx={6}
+                        fill={high ? "rgba(86, 168, 129, 0.16)" : "rgba(191, 160, 90, 0.12)"}
+                        stroke={high ? "#56a881" : "#bfa05a"}
+                        strokeWidth={3}
+                      />
+                    );
+                  })}
+
+                  {activeEval.raw.cameraShiftPx >= THRESHOLD_PROFILES[sensitivity].cameraShiftPx && (
+                    <g>
+                      <line
+                        x1={800}
+                        y1={450}
+                        x2={800 + Math.max(-240, Math.min(240, activeEval.raw.cameraDx * 26))}
+                        y2={450 + Math.max(-180, Math.min(180, activeEval.raw.cameraDy * 26))}
+                        stroke="#6ba6c8"
+                        strokeWidth={5}
+                        strokeLinecap="round"
+                      />
+                      <circle cx={800} cy={450} r={7} fill="#6ba6c8" />
+                    </g>
+                  )}
+                </svg>
+              )}
+
+              {/* Live Frame Verdict Badge inside Viewport */}
+              {activeEval && (
+                <div
+                  className="font-mono-tabular pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-[11px] font-medium"
+                  style={{
+                    backgroundColor: "rgba(17, 20, 24, 0.88)",
+                    borderColor:
+                      compareMode !== "none"
+                        ? "var(--text-primary)"
+                        : activeEval.isMarkedDead
+                          ? "var(--status-error)"
+                          : classColorVar(activeEval.autoClass),
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {compareMode === "prev" ? (
+                    <span>PREVIOUS FRAME #{displayFrameIdx}</span>
+                  ) : compareMode === "next" ? (
+                    <span>NEXT FRAME #{displayFrameIdx}</span>
+                  ) : (
+                    <>
+                      <span>Frame #{activeEval.raw.frameIndex}</span>
+                      <span
+                        className="rounded-[3px] px-1.5 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: activeEval.isMarkedDead
+                            ? "var(--status-error-bg)"
+                            : "var(--bg-active)",
+                          color: activeEval.isMarkedDead
+                            ? "var(--status-error)"
+                            : classColorVar(activeEval.autoClass),
+                        }}
+                      >
+                        {activeEval.isMarkedDead
+                          ? "MARKED DEAD"
+                          : classDisplayLabel(activeEval.autoClass).toUpperCase()}
+                      </span>
+                      {activeEval.hasOverride && (
+                        <span
+                          className="rounded-[3px] border px-1 py-0.5 text-[9px] uppercase"
+                          style={{
+                            borderColor: "var(--accent-highlight)",
+                            color: "var(--accent-highlight)",
+                          }}
+                        >
+                          Manual
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {loadingLazyFrame && (
+                <div
+                  className="font-mono-tabular pointer-events-none absolute right-3 bottom-3 flex items-center gap-1.5 rounded-[5px] border px-2 py-1 text-[11px]"
+                  style={{
+                    backgroundColor: "rgba(17, 20, 24, 0.88)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <SpinnerGap size={12} className="animate-spin" />
+                  <span>Loading frame...</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Color-Coded Frame Strip & Manual Repair Controls */}
+        <div
+          className="flex shrink-0 flex-col gap-3 border-t px-4 py-3"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <div className="font-mono-tabular flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="flex items-center gap-2" style={{ color: "var(--text-primary)" }}>
+                <span>
+                  {activeEval ? formatTimecode(activeEval.raw.timestampSec) : "00:00.000"}
+                </span>
+                <span style={{ color: "var(--text-muted)" }}>
+                  Frame {safeFrame} / {scanResult ? scanResult.totalFrames - 1 : 0}
+                </span>
+                {activeEval &&
+                  activeEval.raw.cameraShiftPx >= THRESHOLD_PROFILES[sensitivity].cameraShiftPx && (
+                    <span style={{ color: "var(--accent-highlight)" }}>
+                      Cam ({activeEval.raw.cameraDx >= 0 ? "+" : ""}
+                      {activeEval.raw.cameraDx.toFixed(1)}, {activeEval.raw.cameraDy >= 0 ? "+" : ""}
+                      {activeEval.raw.cameraDy.toFixed(1)} px)
+                    </span>
+                  )}
+              </span>
+
+              <span className="flex items-center gap-2.5" style={{ color: "var(--text-muted)" }}>
+                {toast && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
+                    style={{
+                      backgroundColor: "var(--bg-canvas)",
+                      borderColor: "var(--accent-highlight)",
+                      color: "var(--accent-highlight)",
+                    }}
+                  >
+                    {toast}
+                  </span>
+                )}
+                <span>
+                  {stats.flagged} flagged / {scanResult?.totalFrames ?? 0} frames
+                </span>
+              </span>
+            </div>
+
+            <div
+              ref={stripContainerRef}
+              role="slider"
+              aria-label="Frame timeline scrubber"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(0, (scanResult?.totalFrames ?? 1) - 1)}
+              aria-valuenow={safeFrame}
+              tabIndex={0}
+              onPointerDown={handleStripPointerDown}
+              onPointerMove={handleStripPointerMove}
+              onPointerUp={handleStripPointerUp}
+              onPointerCancel={handleStripPointerUp}
+              className="relative h-9 w-full cursor-ew-resize touch-none overflow-hidden rounded-[5px] border select-none"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <canvas ref={stripCanvasRef} className="block h-full w-full" />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!scanResult}
+                onClick={() => setIsPlaying((p) => !p)}
+                className="btn-secondary flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium"
+              >
+                {isPlaying ? <Pause size={13} weight="fill" /> : <Play size={13} weight="fill" />}
+                <span>{isPlaying ? "Pause" : "Play"}</span>
+                <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
+                  W
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                disabled={!scanResult || flaggedIndices.length === 0}
+                onClick={() => jumpFlagged(-1)}
+                title="Jump to previous flagged deadframe (J)"
+                className="btn-quiet flex h-8 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium"
+              >
+                <CaretLeft size={13} />
+                <span>Prev</span>
+                <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
+                  J
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                disabled={!scanResult || flaggedIndices.length === 0}
+                onClick={() => jumpFlagged(1)}
+                title="Jump to next flagged deadframe (K)"
+                className="btn-quiet flex h-8 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium"
+              >
+                <span>Next</span>
+                <kbd className="font-mono-tabular rounded-[3px] border px-1 text-[10px] opacity-75">
+                  K
+                </kbd>
+                <CaretRight size={13} />
+              </button>
+
+              <button
+                type="button"
+                disabled={!scanResult || safeFrame === 0}
+                onClick={() => toggleManualFrame(safeFrame)}
+                className="flex h-8 items-center gap-1.5 rounded-[6px] border px-3 text-[12px] font-semibold transition-colors"
+                style={
+                  activeEval?.isMarkedDead
+                    ? {
+                        backgroundColor: "var(--status-ready-bg)",
+                        borderColor: "var(--status-ready)",
+                        color: "var(--status-ready)",
+                      }
+                    : {
+                        backgroundColor: "var(--status-error-bg)",
+                        borderColor: "var(--status-error)",
+                        color: "var(--status-error)",
+                      }
+                }
+              >
+                <span>
+                  {activeEval?.isMarkedDead ? "Restore to Active" : "Mark as Deadframe"}
+                </span>
+                <kbd className="font-mono-tabular rounded-[3px] border border-current/35 px-1 text-[10px]">
+                  X
+                </kbd>
+              </button>
+            </div>
+
+            <p className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
+              A/D ±1f · J/K prev/next dead · X/Space toggle dead · V/B compare prev/next · O overlay · W play
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Right Inspector Panel: Batch Queue, Instant Tuning, Detected List, Repair Export */}
+      <aside
+        aria-label="Detect Frame batch queue, tuning and frame list"
+        className="flex w-full shrink-0 flex-col border-t lg:min-h-0 lg:w-[368px] lg:border-t-0 lg:border-l"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5 lg:min-h-0">
+          {/* Batch Video / Cut Queue */}
+          {batchItems.length > 0 && (
+            <div className="flex shrink-0 flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  className="text-[11px] font-semibold tracking-[0.06em] uppercase"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Batch Queue ({batchItems.length})
+                </h2>
+                <div className="flex items-center gap-2">
+                  {unscannedItems.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void runBatchScan(unscannedItems)}
+                      className="text-[11px] font-medium underline underline-offset-2"
+                      style={{ color: "var(--accent-highlight)" }}
+                    >
+                      Scan All ({unscannedItems.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setBatchItems([]);
+                      setActiveClipId(null);
+                      setCurrentFrame(0);
+                    }}
+                    className="text-[11px] underline underline-offset-2"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className="max-h-36 divide-y overflow-y-auto rounded-[6px] border"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {batchItems.map((item, idx) => {
+                  const selected = item.id === activeItem?.id;
+                  const deadCnt = batchDeadCounts[item.id];
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                      style={{
+                        backgroundColor: selected ? "var(--bg-active)" : "transparent",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false);
+                          setActiveClipId(item.id);
+                          setCurrentFrame(0);
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="font-mono-tabular shrink-0 text-[10px]"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {String(idx + 1).padStart(2, "0")}
+                          </span>
+                          <span className="truncate text-[11px] font-medium">{item.label}</span>
+                        </div>
+                        <div
+                          className="font-mono-tabular flex items-center gap-1.5 text-[10px]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {item.status === "scanning" && (
+                            <span style={{ color: "var(--accent-highlight)" }}>Scanning...</span>
+                          )}
+                          {item.status === "exporting" && (
+                            <span style={{ color: "var(--accent-highlight)" }}>Exporting...</span>
+                          )}
+                          {item.status === "queued" && <span>Queued</span>}
+                          {item.status === "error" && (
+                            <span style={{ color: "var(--status-error)" }}>Error</span>
+                          )}
+                          {(item.status === "ready" || item.status === "done") && item.scanResult && (
+                            <>
+                              <span>{item.scanResult.totalFrames}f</span>
+                              <span
+                                style={{
+                                  color:
+                                    (deadCnt ?? 0) > 0
+                                      ? "var(--status-error)"
+                                      : "var(--status-ready)",
+                                }}
+                              >
+                                {deadCnt ?? 0} dead
+                              </span>
+                              {item.status === "done" && item.exportResult && (
+                                <span style={{ color: "var(--status-ready)" }}>
+                                  · {formatBytes(item.exportResult.sizeBytes)}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {item.status === "done" && item.exportResult && (
+                          <>
+                            <button
+                              type="button"
+                              title="Show exported video in Explorer"
+                              onClick={() =>
+                                void revealInExplorer(item.exportResult!.outputPath).catch(() => {})
+                              }
+                              className="btn-quiet flex h-6 w-6 items-center justify-center rounded-[4px]"
+                            >
+                              <FolderOpen size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Send to Render Studio"
+                              onClick={() =>
+                                onSendToRenderQueue([item.exportResult!.outputPath])
+                              }
+                              className="btn-quiet flex h-6 w-6 items-center justify-center rounded-[4px]"
+                            >
+                              <ArrowRight size={11} />
+                            </button>
+                          </>
+                        )}
+                        {!busy && (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item.label} from batch`}
+                            onClick={() => {
+                              setBatchItems((prev) => {
+                                const next = prev.filter((b) => b.id !== item.id);
+                                if (activeItem?.id === item.id) {
+                                  setActiveClipId(next[0]?.id ?? null);
+                                  setCurrentFrame(0);
+                                }
+                                return next;
+                              });
+                            }}
+                            className="btn-quiet flex h-6 w-6 items-center justify-center rounded-[4px]"
+                          >
+                            <Trash size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Detection Tuning (instant 0ms re-classify across all batch clips) */}
+          <div
+            className="flex shrink-0 flex-col gap-2.5 border-t pt-3 first:border-t-0 first:pt-0"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex items-center justify-between">
+              <h2
+                className="text-[11px] font-semibold tracking-[0.06em] uppercase"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Detection Rules
+              </h2>
+              <span className="font-mono-tabular text-[10px]" style={{ color: "var(--text-muted)" }}>
+                Instant update
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Detection sensitivity preset"
+              className="grid grid-cols-3 gap-1 rounded-[6px] border p-0.5"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {(
+                [
+                  { id: "strict", label: "Strict" },
+                  { id: "balanced", label: "Balanced" },
+                  { id: "sensitive", label: "Aggressive" },
+                ] as Array<{ id: SensitivityPreset; label: string }>
+              ).map((opt) => {
+                const active = sensitivity === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSensitivity(opt.id)}
+                    className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
+                    style={{
+                      backgroundColor: active ? "var(--bg-active)" : "transparent",
+                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <label htmlFor="det-ignore-cam" className="block text-[12px] font-medium">
+                  Keep Camera-Only Motion
+                </label>
+                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Camera pans/zooms while character is still ({stats.camera} frames).
+                </p>
+              </div>
+              <Switch
+                id="det-ignore-cam"
+                checked={!flagCameraOnly}
+                onCheckedChange={(keep) => setFlagCameraOnly(!keep)}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <label htmlFor="det-ignore-light" className="block text-[12px] font-medium">
+                  Keep Sudden Light / Flash
+                </label>
+                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Lighting or flash changed while pose stayed still ({stats.light} frames).
+                </p>
+              </div>
+              <Switch
+                id="det-ignore-light"
+                checked={!flagLightOnly}
+                onCheckedChange={(keep) => setFlagLightOnly(!keep)}
+              />
+            </div>
+          </div>
+
+          {/* Current Frame Telemetry Readout */}
+          {activeEval && (
+            <div
+              className="grid shrink-0 grid-cols-2 gap-2 rounded-[6px] border p-2.5"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <div>
+                <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Subject Residual
+                </div>
+                <div className="font-mono-tabular text-[12px] font-semibold">
+                  {activeEval.raw.residualMotion.toFixed(2)}{" "}
+                  <span className="text-[10px] font-normal" style={{ color: "var(--text-muted)" }}>
+                    (pk {activeEval.raw.peakBlockResidual.toFixed(1)})
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Camera Shift
+                </div>
+                <div className="font-mono-tabular text-[12px] font-semibold">
+                  {activeEval.raw.cameraShiftPx.toFixed(2)} px
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Light Delta
+                </div>
+                <div className="font-mono-tabular text-[12px] font-semibold">
+                  {activeEval.raw.lumaMadPct.toFixed(1)}%{" "}
+                  <span className="text-[10px] font-normal" style={{ color: "var(--text-muted)" }}>
+                    (blk {activeEval.raw.maxBlockLumaDeltaPct.toFixed(0)}%)
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Structure ZNCC
+                </div>
+                <div className="font-mono-tabular text-[12px] font-semibold">
+                  {activeEval.raw.globalZncc.toFixed(3)}
+                </div>
+              </div>
+              <div
+                className="col-span-2 flex items-center justify-between border-t pt-1.5 text-[10px]"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+              >
+                <span>Temporal Dip (Prev / Curr / Next)</span>
+                <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
+                  {prevEval ? prevEval.raw.residualMotion.toFixed(2) : "--"} -&gt;{" "}
+                  <strong>{activeEval.raw.residualMotion.toFixed(2)}</strong> -&gt;{" "}
+                  {nextEval ? nextEval.raw.residualMotion.toFixed(2) : "--"}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Filterable Frame Review List */}
+          <div
+            className="flex min-h-0 flex-1 flex-col gap-2 border-t pt-3"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className="text-[11px] font-semibold tracking-[0.06em] uppercase"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Frame Inspector ({filteredList.length})
+              </h2>
+              {stats.manual > 0 && activeItem && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    patchBatchItem(activeItem.id, { manualOverrides: {} });
+                    showToast("Cleared manual overrides for this clip");
+                  }}
+                  className="flex items-center gap-1 text-[11px] underline underline-offset-2"
+                  style={{ color: "var(--accent-highlight)" }}
+                >
+                  <ArrowCounterClockwise size={11} />
+                  <span>Reset {stats.manual}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: "flagged", label: `Dead (${stats.flagged})`, color: "var(--status-error)" },
+                  { id: "camera_only", label: `Cam (${stats.camera})`, color: "var(--accent-highlight)" },
+                  { id: "light_only", label: `Light (${stats.light})`, color: "var(--status-warning)" },
+                  { id: "scene_cut", label: `Cut (${stats.cut})`, color: "var(--status-cut)" },
+                  { id: "manual", label: `Edited (${stats.manual})`, color: "var(--status-ready)" },
+                ] as Array<{ id: FrameListFilter; label: string; color: string }>
+              ).map((tab) => {
+                const active = listFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setListFilter(tab.id)}
+                    className="font-mono-tabular rounded-[5px] border px-2 py-0.5 text-[10px] font-medium transition-colors"
+                    style={{
+                      backgroundColor: active ? "var(--bg-active)" : "var(--bg-canvas)",
+                      borderColor: active ? tab.color : "var(--border-subtle)",
+                      color: active ? tab.color : "var(--text-secondary)",
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className="min-h-[110px] flex-1 divide-y overflow-y-auto rounded-[6px] border"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {!scanResult ? (
+                <p className="px-3 py-6 text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Scan a clip to inspect detected frames.
+                </p>
+              ) : filteredList.length === 0 ? (
+                <p className="px-3 py-6 text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  No frames in this category.
+                </p>
+              ) : (
+                filteredList.slice(0, 400).map((item) => {
+                  const selected = item.raw.frameIndex === safeFrame;
+                  return (
+                    <div
+                      key={item.raw.frameIndex}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                      style={{
+                        backgroundColor: selected ? "var(--bg-active)" : "transparent",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false);
+                          setCurrentFrame(item.raw.frameIndex);
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono-tabular text-[11px] font-semibold">
+                            #{item.raw.frameIndex}
+                          </span>
+                          <span
+                            className="font-mono-tabular text-[10px]"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {formatTimecode(item.raw.timestampSec)}
+                          </span>
+                          <span
+                            className="text-[10px] font-medium"
+                            style={{ color: classColorVar(item.autoClass) }}
+                          >
+                            {classDisplayLabel(item.autoClass)}
+                          </span>
+                          {item.hasOverride && (
+                            <span
+                              className="text-[9px] uppercase"
+                              style={{ color: "var(--accent-highlight)" }}
+                            >
+                              · Manual
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className="font-mono-tabular truncate text-[10px]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          res {item.raw.residualMotion.toFixed(1)} · cam{" "}
+                          {item.raw.cameraShiftPx.toFixed(1)}px · light{" "}
+                          {item.raw.lumaMadPct.toFixed(1)}%
+                        </div>
+                      </button>
+
+                      {item.raw.frameIndex > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleManualFrame(item.raw.frameIndex)}
+                          className="btn-quiet shrink-0 rounded-[4px] px-2 py-0.5 text-[10px] font-medium"
+                          style={{
+                            color: item.isMarkedDead
+                              ? "var(--status-ready)"
+                              : "var(--status-error)",
+                          }}
+                        >
+                          {item.isMarkedDead ? "Keep" : "Mark"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+              {filteredList.length > 400 && (
+                <p className="px-3 py-2 text-center text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Showing first 400 of {filteredList.length} frames (use J/K or timeline to inspect all).
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Sticky Repair & Batch Export Footer */}
+        <div
+          className="flex shrink-0 flex-col gap-2 border-t px-4 py-3"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div
+            role="group"
+            aria-label="Deadframe repair mode"
+            className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
+            style={{
+              backgroundColor: "var(--bg-canvas)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <button
+              type="button"
+              aria-pressed={repairMode === "interpolate"}
+              onClick={() => setRepairMode("interpolate")}
+              className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
+              style={{
+                backgroundColor: repairMode === "interpolate" ? "var(--bg-active)" : "transparent",
+                color:
+                  repairMode === "interpolate" ? "var(--text-primary)" : "var(--text-secondary)",
+              }}
+              title="Replaces deadframes with AI-interpolated frames (keeps exact duration & audio sync)"
+            >
+              Smooth Replace (AI)
+            </button>
+            <button
+              type="button"
+              aria-pressed={repairMode === "drop"}
+              onClick={() => setRepairMode("drop")}
+              className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
+              style={{
+                backgroundColor: repairMode === "drop" ? "var(--bg-active)" : "transparent",
+                color: repairMode === "drop" ? "var(--text-primary)" : "var(--text-secondary)",
+              }}
+              title="Drops deadframes completely to output unique frames only (audio muted)"
+            >
+              Drop Deadframes
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <select
+              aria-label="Export video codec"
+              value={exportCodec}
+              onChange={(e) => setExportCodec(e.target.value as "h264" | "hevc" | "prores")}
+              className="motiq-select h-8 min-w-0 rounded-[6px] px-2 text-[11px]"
+            >
+              <option value="h264">H.264 (MP4)</option>
+              <option value="hevc">HEVC (MP4)</option>
+              <option value="prores">ProRes 422 (MOV)</option>
+            </select>
+            <select
+              aria-label="Export output resolution"
+              value={String(exportTargetHeight)}
+              onChange={(e) => setExportTargetHeight(Number(e.target.value) || 0)}
+              className="motiq-select h-8 min-w-0 rounded-[6px] px-2 text-[11px]"
+            >
+              <option value="0">
+                {scanResult ? `Res: Orig (${scanResult.height}p)` : "Res: Original"}
+              </option>
+              <option value="2160">2160p (4K)</option>
+              <option value="1440">1440p (2K)</option>
+              <option value="1080">1080p (Full HD)</option>
+              <option value="720">720p (HD)</option>
+              <option value="540">540p</option>
+              {![0, 2160, 1440, 1080, 720, 540].includes(exportTargetHeight) && (
+                <option value={String(exportTargetHeight)}>{exportTargetHeight}p</option>
+              )}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <select
+              aria-label="Export quality CRF"
+              disabled={exportCodec === "prores"}
+              value={String(exportCrf)}
+              onChange={(e) => setExportCrf(Number(e.target.value) || 16)}
+              className="motiq-select h-8 w-[74px] shrink-0 rounded-[6px] px-1.5 text-[11px]"
+            >
+              <option value="14">CRF 14</option>
+              <option value="16">CRF 16</option>
+              <option value="18">CRF 18</option>
+              <option value="22">CRF 22</option>
+              {![14, 16, 18, 22].includes(exportCrf) && (
+                <option value={String(exportCrf)}>CRF {exportCrf}</option>
+              )}
+            </select>
+            <select
+              aria-label="Export output FPS"
+              value={String(exportTargetFps)}
+              onChange={(e) => setExportTargetFps(Number(e.target.value) || 0)}
+              className="motiq-select h-8 w-[84px] shrink-0 rounded-[6px] px-1.5 text-[11px]"
+            >
+              <option value="0">FPS: Orig</option>
+              <option value="23.976">23.976 fps</option>
+              <option value="24">24 fps</option>
+              <option value="30">30 fps</option>
+              <option value="60">60 fps</option>
+              {![0, 23.976, 24, 30, 60].includes(exportTargetFps) && (
+                <option value={String(exportTargetFps)}>{exportTargetFps} fps</option>
+              )}
+            </select>
+            <select
+              aria-label="Export audio mode"
+              disabled={repairMode === "drop"}
+              value={repairMode === "drop" ? "mute" : exportAudio}
+              onChange={(e) => setExportAudio(e.target.value as AudioMode)}
+              className="motiq-select h-8 min-w-0 flex-1 rounded-[6px] px-1.5 text-[11px]"
+            >
+              <option value="copy">Copy</option>
+              <option value="encode_aac">AAC 192k</option>
+              <option value="mute">Mute</option>
+            </select>
+            {isTauri && (
+              <button
+                type="button"
+                aria-label="Choose export folder"
+                title={outputDir || "Output folder (blank = next to source)"}
+                onClick={async () => {
+                  const dir = await pickDirectory();
+                  if (dir) setOutputDir(dir);
+                }}
+                className="btn-secondary flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px]"
+                style={
+                  outputDir
+                    ? { borderColor: "var(--accent-highlight)", color: "var(--accent-highlight)" }
+                    : undefined
+                }
+              >
+                <FolderOpen size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {outputDir && (
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[10px]">
+              <span
+                className="font-mono-tabular truncate"
+                style={{ color: "var(--text-muted)" }}
+                title={outputDir}
+              >
+                Out: {outputDir}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOutputDir("")}
+                className="shrink-0 underline underline-offset-2"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Reset
+              </button>
+            </div>
+          )}
+
+          {exporting && (
+            <div className="flex flex-col gap-1">
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: "var(--bg-canvas)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-150"
+                  style={{
+                    width: `${Math.max(4, Math.min(100, exportProgress?.percent ?? 4))}%`,
+                    backgroundColor: "var(--accent-highlight)",
+                  }}
+                />
+              </div>
+              <p
+                className="font-mono-tabular truncate text-[10px]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {batchExportLabel ? `${batchExportLabel} · ` : ""}
+                {exportProgress?.message ?? "Preparing export..."}
+              </p>
+            </div>
+          )}
+
+          <div className="flex gap-1.5">
+            {exporting ? (
+              <button
+                type="button"
+                onClick={() => {
+                  batchCancelRef.current = true;
+                  void cancelDetectExport();
+                  void cancelDetectScan();
+                }}
+                className="btn-secondary flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[6px] px-3 text-[12px] font-semibold"
+                style={{ borderColor: "var(--status-error)", color: "var(--status-error)" }}
+              >
+                <SpinnerGap size={14} className="animate-spin" />
+                <span>Cancel Export</span>
+              </button>
+            ) : batchItems.length > 1 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={scanning || !isTauri}
+                  onClick={() => void runExport("all")}
+                  className="btn-primary flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-semibold"
+                >
+                  <Export size={14} aria-hidden="true" />
+                  <span>
+                    {repairMode === "interpolate"
+                      ? `Repair All (${batchItems.length})`
+                      : `Drop All (${batchItems.length})`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!scanResult || scanning || !isTauri}
+                  onClick={() => void runExport("single")}
+                  title="Export only the currently selected video"
+                  className="btn-secondary flex h-9 items-center justify-center rounded-[6px] px-2.5 text-[11px] font-medium"
+                >
+                  This Clip
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={!scanResult || scanning || !isTauri}
+                onClick={() => void runExport("single")}
+                className="btn-primary flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[6px] px-3 text-[12px] font-semibold"
+              >
+                <Export size={14} aria-hidden="true" />
+                <span>
+                  {repairMode === "interpolate"
+                    ? `Repair ${stats.flagged} Deadframes`
+                    : `Drop ${stats.flagged} Deadframes`}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={!scanResult}
+              onClick={handleExportCsv}
+              title="Export frame-by-frame analysis report for current clip as CSV"
+              className="btn-secondary flex h-9 items-center justify-center gap-1 rounded-[6px] px-2.5 text-[11px] font-medium"
+            >
+              <DownloadSimple size={14} aria-hidden="true" />
+              <span>CSV</span>
+            </button>
+          </div>
+
+          {exportedPaths.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onSendToRenderQueue(exportedPaths)}
+              className="btn-secondary flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] px-3 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--status-ready-bg)",
+                borderColor: "var(--status-ready)",
+                color: "var(--status-ready)",
+              }}
+            >
+              <CheckCircle size={13} weight="fill" aria-hidden="true" />
+              <span>
+                Send {exportedPaths.length}{" "}
+                {exportedPaths.length === 1 ? "Repaired Video" : "Repaired Videos"} to Render Studio
+              </span>
+              <ArrowRight size={12} aria-hidden="true" />
+            </button>
+          )}
+
+          {!isTauri && (
+            <p className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+              <WarningCircle size={12} />
+              <span>Desktop runtime required for video scanning and export.</span>
+            </p>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

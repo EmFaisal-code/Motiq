@@ -1,3 +1,6 @@
+pub mod deadframe;
+pub mod scene_split;
+
 use std::collections::VecDeque;
 
 use motiq_core::{DedupMode, PixelFormat, PooledFrame, RoiMask, SceneDetectConfig, SceneDetectMode};

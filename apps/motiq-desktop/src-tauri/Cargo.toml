@@ -16,6 +16,7 @@ motiq-gpu = { path = "../../../crates/motiq-gpu" }
 motiq-infer = { path = "../../../crates/motiq-infer" }
 motiq-media = { path = "../../../crates/motiq-media" }
 motiq-pipeline = { path = "../../../crates/motiq-pipeline" }
+motiq-vision = { path = "../../../crates/motiq-vision" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sysinfo = "0.40.5"

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cutter;
+mod detect_frame;
 mod mpv_player;
+mod scene_split;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -1526,6 +1528,152 @@ fn clear_proxy_cache() -> u64 {
     cutter::clear_proxy_cache()
 }
 
+#[tauri::command]
+async fn scan_detect_frames(
+    app: AppHandle,
+    request: detect_frame::DetectScanRequest,
+) -> Result<detect_frame::DetectScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        detect_frame::scan_detect_frames(request, |ev| {
+            let _ = app.emit("motiq://detect-progress", ev);
+        })
+    })
+    .await
+    .map_err(|e| format!("detect frame scan task failed: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_detect_scan() {
+    detect_frame::cancel_scan();
+}
+
+#[tauri::command]
+fn cancel_detect_export() {
+    detect_frame::cancel_export();
+}
+
+#[tauri::command]
+async fn ensure_detect_preview_frame(
+    session_id: String,
+    frame_index: u32,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        detect_frame::ensure_preview_frame(&session_id, frame_index)
+    })
+    .await
+    .map_err(|e| format!("preview frame extraction failed: {e}"))?
+}
+
+#[tauri::command]
+async fn export_detect_cleaned_video(
+    app: AppHandle,
+    request: detect_frame::DetectExportRequest,
+) -> Result<detect_frame::DetectExportResult, String> {
+    let root = find_workspace_root();
+    tauri::async_runtime::spawn_blocking(move || {
+        detect_frame::export_cleaned_video(&root, request, |ev| {
+            let _ = app.emit("motiq://detect-export-progress", ev);
+        })
+    })
+    .await
+    .map_err(|e| format!("detect frame export failed: {e}"))?
+}
+
+#[tauri::command]
+async fn scan_video_scenes(
+    app: AppHandle,
+    request: scene_split::SceneScanRequest,
+) -> Result<scene_split::SceneScanResult, String> {
+    let app_prog = app.clone();
+    let app_live = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        scene_split::scan_video_scenes(
+            request,
+            move |ev| {
+                let _ = app_prog.emit("motiq://scene-scan-progress", ev);
+            },
+            move |chunk| {
+                let _ = app_live.emit("motiq://scene-live-chunk", chunk);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("scene scan task failed: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_scene_scan() {
+    scene_split::cancel_scan();
+}
+
+#[tauri::command]
+fn stop_scene_scan_keep() {
+    scene_split::stop_scan_keep();
+}
+
+#[tauri::command]
+async fn ensure_scene_frames(
+    session_id: String,
+    frame_indices: Vec<u32>,
+) -> Result<Vec<u32>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scene_split::ensure_scene_frames(&session_id, frame_indices)
+    })
+    .await
+    .map_err(|e| format!("scene frame preview task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn refine_scene_gops(
+    session_id: String,
+    items: Vec<scene_split::SceneRefineItem>,
+) -> Result<scene_split::RefinedGopMetrics, String> {
+    tauri::async_runtime::spawn_blocking(move || scene_split::refine_scene_gops(&session_id, items))
+        .await
+        .map_err(|e| format!("scene GOP refinement task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn prepare_scene_preview_clip(
+    session_id: String,
+    start_frame: u32,
+    end_frame: u32,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scene_split::prepare_scene_preview_clip(&session_id, start_frame, end_frame)
+    })
+    .await
+    .map_err(|e| format!("scene preview clip task failed: {e}"))?
+}
+
+#[tauri::command]
+fn resolve_scene_time_range(
+    session_id: String,
+    start_frame: u32,
+    end_frame: u32,
+) -> Result<(f64, f64), String> {
+    scene_split::resolve_scene_time_range(&session_id, start_frame, end_frame)
+}
+
+#[tauri::command]
+async fn export_selected_scenes(
+    app: AppHandle,
+    request: scene_split::SceneExportRequest,
+) -> Result<scene_split::SceneExportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scene_split::export_selected_scenes(request, |ev| {
+            let _ = app.emit("motiq://scene-export-progress", ev);
+        })
+    })
+    .await
+    .map_err(|e| format!("scene export task failed: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_scene_export() {
+    scene_split::cancel_export();
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -1580,6 +1728,20 @@ fn main() {
             export_cutter_clip,
             get_proxy_cache_info,
             clear_proxy_cache,
+            scan_detect_frames,
+            cancel_detect_scan,
+            cancel_detect_export,
+            ensure_detect_preview_frame,
+            export_detect_cleaned_video,
+            scan_video_scenes,
+            cancel_scene_scan,
+            stop_scene_scan_keep,
+            ensure_scene_frames,
+            prepare_scene_preview_clip,
+            refine_scene_gops,
+            resolve_scene_time_range,
+            export_selected_scenes,
+            cancel_scene_export,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Motiq desktop application")
@@ -1588,6 +1750,10 @@ fn main() {
                 RENDER_CANCEL.store(true, Ordering::Release);
                 cutter::cancel_prepare();
                 cutter::stop_ae_cache();
+                detect_frame::cancel_scan();
+                detect_frame::cancel_export();
+                scene_split::cancel_scan();
+                scene_split::cancel_export();
                 mpv_player::shutdown_mpv();
                 motiq_infer::shutdown_vulkan_ncnn();
             }

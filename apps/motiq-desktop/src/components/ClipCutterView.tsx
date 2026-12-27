@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Pause,
   Play,
+  Scan,
   Scissors,
   SpeakerHigh,
   SpeakerSlash,
@@ -53,6 +54,7 @@ import type {
   CutterPreviewQuality,
   CutterProgressEvent,
   CutterSegment,
+  DetectClipHandoff,
   EncoderBackendChoice,
   MpvBounds,
 } from "@/types/motiq";
@@ -61,6 +63,7 @@ interface ClipCutterViewProps {
   isActive: boolean;
   droppedFile?: { path: string; seq: number } | null;
   onSendClipsToQueue: (paths: string[]) => void;
+  onSendToDetectFrame: (clips: DetectClipHandoff[]) => void;
   onLog: (level: ActivityLogEntry["level"], message: string) => void;
   isTauri: boolean;
 }
@@ -92,6 +95,7 @@ export function ClipCutterView({
   isActive,
   droppedFile,
   onSendClipsToQueue,
+  onSendToDetectFrame,
   onLog,
   isTauri,
 }: ClipCutterViewProps) {
@@ -167,9 +171,8 @@ export function ClipCutterView({
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [isMuted, setIsMuted] = useState<boolean>(
-    () => window.localStorage.getItem("motiq-cutter-muted") === "true"
-  );
+  // All previews default to muted on startup; user explicitly clicks to unmute.
+  const [isMuted, setIsMuted] = useState<boolean>(true);
 
   const [inPoint, setInPoint] = useState<number | null>(null);
   const [outPoint, setOutPoint] = useState<number | null>(null);
@@ -260,7 +263,6 @@ export function ClipCutterView({
   }, [currentTime]);
 
   useEffect(() => {
-    window.localStorage.setItem("motiq-cutter-muted", isMuted ? "true" : "false");
     if (mpvActiveRef.current) {
       void mpvCommand("set_mute", undefined, isMuted);
     } else if (videoRef.current) {
@@ -2231,7 +2233,7 @@ export function ClipCutterView({
                       className="mb-1 block text-[11px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Resolution
+                      Output Resolution
                     </label>
                     <select
                       id="cut-scale"
@@ -2244,9 +2246,13 @@ export function ClipCutterView({
                       }
                       className="motiq-select h-8 w-full rounded-[6px] px-2 text-[12px]"
                     >
-                      <option value="0">Original</option>
-                      <option value="1080">1080p</option>
-                      <option value="720">720p</option>
+                      <option value="0">
+                        {mediaInfo ? `Original (${mediaInfo.media.height}p)` : "Original"}
+                      </option>
+                      <option value="2160">2160p (4K)</option>
+                      <option value="1440">1440p (2K)</option>
+                      <option value="1080">1080p (Full HD)</option>
+                      <option value="720">720p (HD)</option>
                       <option value="540">540p</option>
                     </select>
                   </div>
@@ -2345,17 +2351,55 @@ export function ClipCutterView({
                 </div>
               </>
             ) : (
-              <p
-                className="rounded-[6px] border px-2.5 py-2 text-[11px]"
-                style={{
-                  backgroundColor: "var(--bg-canvas)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                Stream copy keeps the original codec ({mediaInfo?.sourceExt.toUpperCase() ?? "SRC"}
-                ) and FPS. Switch to Light, High, or Custom to change FPS or resolution.
-              </p>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="cut-scale-copy"
+                    className="text-[12px] font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Output Resolution
+                  </label>
+                  <select
+                    id="cut-scale-copy"
+                    value={String(encodeSettings.targetHeight)}
+                    onChange={(e) => {
+                      const nextH = Number(e.target.value) || 0;
+                      if (nextH > 0) {
+                        setEncodeSettings((s) => ({
+                          ...s,
+                          mode: "high_quality",
+                          targetHeight: nextH,
+                        }));
+                        showToast(`Switched to High Quality to export at ${nextH}p`);
+                      } else {
+                        setEncodeSettings((s) => ({ ...s, targetHeight: 0 }));
+                      }
+                    }}
+                    className="motiq-select h-8 w-36 rounded-[6px] px-2 text-[12px]"
+                  >
+                    <option value="0">
+                      {mediaInfo ? `Original (${mediaInfo.media.height}p)` : "Original"}
+                    </option>
+                    <option value="2160">2160p (4K)</option>
+                    <option value="1440">1440p (2K)</option>
+                    <option value="1080">1080p (Full HD)</option>
+                    <option value="720">720p (HD)</option>
+                    <option value="540">540p</option>
+                  </select>
+                </div>
+                <p
+                  className="rounded-[6px] border px-2.5 py-2 text-[11px]"
+                  style={{
+                    backgroundColor: "var(--bg-canvas)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  Stream copy keeps the original codec ({mediaInfo?.sourceExt.toUpperCase() ?? "SRC"}
+                  ), resolution, and FPS. Picking a resolution switches to High Quality automatically.
+                </p>
+              </div>
             )}
 
             <div className="grid grid-cols-1 gap-2">
@@ -2530,6 +2574,39 @@ export function ClipCutterView({
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      {isTauri && mediaInfo && (
+                        <button
+                          type="button"
+                          aria-label={`Inspect clip #${seg.index} in Detect Frame`}
+                          title="Open directly in Detect Frame (no export needed)"
+                          onClick={() => {
+                            const useSaved = seg.status === "saved" && Boolean(seg.outputPath);
+                            const exportDefaults = {
+                              codec: (encodeSettings.codec === "hevc" || encodeSettings.codec === "prores"
+                                ? encodeSettings.codec
+                                : "h264") as "h264" | "hevc" | "prores",
+                              crf: encodeSettings.mode === "lossless_copy" ? undefined : encodeSettings.crf,
+                              targetHeight: encodeSettings.targetHeight,
+                              targetFps: encodeSettings.targetFps,
+                              audioMode: encodeSettings.audioMode,
+                              outputDir,
+                            };
+                            onSendToDetectFrame([
+                              {
+                                id: `${seg.id}-${Date.now()}`,
+                                label: `Clip #${String(seg.index).padStart(2, "0")} (${(seg.endSec - seg.startSec).toFixed(2)}s)`,
+                                sourcePath: useSaved ? seg.outputPath! : mediaInfo.sourcePath,
+                                startSec: useSaved ? null : seg.startSec,
+                                endSec: useSaved ? null : seg.endSec,
+                                exportDefaults,
+                              },
+                            ]);
+                          }}
+                          className="btn-quiet flex h-7 w-7 items-center justify-center rounded-[5px]"
+                        >
+                          <Scan size={12} aria-hidden="true" />
+                        </button>
+                      )}
                       {seg.status === "saved" && seg.outputPath && (
                         <>
                           {isTauri && (
@@ -2581,6 +2658,71 @@ export function ClipCutterView({
             borderColor: "var(--border-subtle)",
           }}
         >
+          {isTauri && mediaInfo && (
+            <button
+              type="button"
+              onClick={() => {
+                const exportDefaults = {
+                  codec: (encodeSettings.codec === "hevc" || encodeSettings.codec === "prores"
+                    ? encodeSettings.codec
+                    : "h264") as "h264" | "hevc" | "prores",
+                  crf: encodeSettings.mode === "lossless_copy" ? undefined : encodeSettings.crf,
+                  targetHeight: encodeSettings.targetHeight,
+                  targetFps: encodeSettings.targetFps,
+                  audioMode: encodeSettings.audioMode,
+                  outputDir,
+                };
+                if (segments.length > 0) {
+                  const batch: DetectClipHandoff[] = segments.map((seg) => {
+                    const useSaved = seg.status === "saved" && Boolean(seg.outputPath);
+                    return {
+                      id: `${seg.id}-${Date.now()}`,
+                      label: `Clip #${String(seg.index).padStart(2, "0")} (${(seg.endSec - seg.startSec).toFixed(2)}s)`,
+                      sourcePath: useSaved ? seg.outputPath! : mediaInfo.sourcePath,
+                      startSec: useSaved ? null : seg.startSec,
+                      endSec: useSaved ? null : seg.endSec,
+                      exportDefaults,
+                    };
+                  });
+                  onSendToDetectFrame(batch);
+                } else if (activeRangeLo !== null && activeRangeHi !== null && activeRangeHi - activeRangeLo >= 0.05) {
+                  onSendToDetectFrame([
+                    {
+                      id: `range-${Date.now()}`,
+                      label: `In/Out (${(activeRangeHi - activeRangeLo).toFixed(2)}s)`,
+                      sourcePath: mediaInfo.sourcePath,
+                      startSec: activeRangeLo,
+                      endSec: activeRangeHi,
+                      exportDefaults,
+                    },
+                  ]);
+                } else {
+                  onSendToDetectFrame([
+                    {
+                      id: `full-${Date.now()}`,
+                      label: extractName(mediaInfo.sourcePath),
+                      sourcePath: mediaInfo.sourcePath,
+                      startSec: null,
+                      endSec: null,
+                      exportDefaults,
+                    },
+                  ]);
+                }
+              }}
+              className="btn-secondary flex h-9 w-full items-center justify-center gap-2 rounded-[6px] px-3 text-[12px] font-medium"
+              title="Analyze marked cuts directly in Detect Frame without exporting first"
+            >
+              <Scan size={14} aria-hidden="true" />
+              <span>
+                {segments.length > 0
+                  ? `Detect Frame (${segments.length} ${segments.length === 1 ? "Cut" : "Cuts"}, No Export)`
+                  : activeRangeLo !== null && activeRangeHi !== null
+                    ? "Detect Active In/Out Range"
+                    : "Open Video in Detect Frame"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={pendingCount === 0 || !isTauri}

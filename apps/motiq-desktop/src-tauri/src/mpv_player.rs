@@ -559,6 +559,7 @@ fn ensure_mpv_initialized(app: &AppHandle, workspace_root: &Path) -> Result<(), 
             ("vd-lavc-threads", "0"),
             ("keep-open", "yes"),
             ("pause", "yes"),
+            ("mute", "yes"),
             ("osc", "no"),
             ("osd-level", "0"),
             ("input-default-bindings", "no"),
@@ -607,6 +608,7 @@ fn ensure_mpv_initialized(app: &AppHandle, workspace_root: &Path) -> Result<(), 
         let is_seeking = Arc::new(AtomicBool::new(false));
         let live_state = Arc::new(Mutex::new(MpvStateEvent {
             paused: true,
+            muted: true,
             speed: 1.0,
             ..Default::default()
         }));

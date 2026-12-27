@@ -1,4 +1,4 @@
-export type WorkspaceTab = "studio" | "cutter" | "models" | "toolbox" | "config";
+export type WorkspaceTab = "studio" | "cutter" | "scenes" | "detect" | "models" | "toolbox" | "config";
 export type OutputNamingTemplate = "fps" | "mult_fps" | "codec_fps";
 export type PostRenderAction = "none" | "open_folder";
 
@@ -535,4 +535,258 @@ export interface MpvStateEvent {
   seeking: boolean;
   hwdec: string;
   fileLoaded: boolean;
+}
+
+export interface DetectExportDefaults {
+  codec?: "h264" | "hevc" | "prores";
+  crf?: number;
+  targetHeight?: number;
+  targetFps?: number;
+  audioMode?: AudioMode;
+  outputDir?: string;
+}
+
+export interface DetectClipHandoff {
+  id: string;
+  label: string;
+  sourcePath: string;
+  startSec: number | null;
+  endSec: number | null;
+  exactFrames?: number | null;
+  exportDefaults?: DetectExportDefaults;
+}
+
+export interface DetectHotBlock {
+  col: number;
+  row: number;
+  residual: number;
+  lumaDelta: number;
+}
+
+export type FrameMotionClass =
+  | "active"
+  | "deadframe"
+  | "light_only"
+  | "camera_only"
+  | "scene_cut";
+
+export interface DetectFrameEntry {
+  frameIndex: number;
+  timestampSec: number;
+  classification: FrameMotionClass;
+  lumaMadPct: number;
+  maxBlockLumaDeltaPct: number;
+  globalZncc: number;
+  gradCorr: number;
+  cutScore: number;
+  cameraDx: number;
+  cameraDy: number;
+  cameraShiftPx: number;
+  cameraZoomPct: number;
+  cameraInlierRatio: number;
+  residualMotion: number;
+  peakBlockResidual: number;
+  anchorResidual: number;
+  minBlockZncc: number;
+  isFlatFrame: boolean;
+  hotBlocks: DetectHotBlock[];
+}
+
+export interface DetectScanRequest {
+  sourcePath: string;
+  startSec?: number | null;
+  endSec?: number | null;
+  exactFrames?: number | null;
+  maxPreviewFrames?: number;
+}
+
+export interface DetectScanProgress {
+  framesScanned: number;
+  estimatedTotal: number;
+  percent: number;
+  scanFps: number;
+  deadCount: number;
+  lightCount: number;
+  cameraCount: number;
+  cutCount: number;
+  message: string;
+}
+
+export interface DetectScanResult {
+  sessionId: string;
+  sourcePath: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  sourceFps: number;
+  width: number;
+  height: number;
+  codecName: string;
+  totalFrames: number;
+  previewBaseUrl: string;
+  previewCount: number;
+  elapsedMs: number;
+  frames: DetectFrameEntry[];
+}
+
+export interface DetectExportRequest {
+  sourcePath: string;
+  startSec?: number | null;
+  endSec?: number | null;
+  totalFrames: number;
+  deadFrameIndices: number[];
+  repairMode: "interpolate" | "drop";
+  outputDir: string;
+  codec: "h264" | "hevc" | "prores";
+  audioMode: AudioMode;
+  crf: number;
+  targetHeight: number;
+  targetFps: number;
+}
+
+export interface DetectExportProgress {
+  stage: string;
+  percent: number;
+  message: string;
+}
+
+export interface DetectExportResult {
+  outputPath: string;
+  sizeBytes: number;
+  totalFrames: number;
+  repairedFrames: number;
+  repairMode: string;
+  engineUsed: string;
+}
+
+export interface SceneFrameMetric {
+  frameIndex: number;
+  ptsSec: number;
+  cutScore: number;
+  spatialHistDiff: number;
+  chromaDiff: number;
+  lumaCorr: number;
+  gradCorr: number;
+  meanLuma: number;
+  stdDev: number;
+  isBlack: boolean;
+  isFlash: boolean;
+  isImpact: boolean;
+  flashSkipCorr: number;
+  flashSkipSpan: number;
+  dissolveScore: number;
+  aiCutProb: number;
+  aiTransProb: number;
+}
+
+export interface SceneScanProgress {
+  framesScanned: number;
+  estimatedTotal: number;
+  percent: number;
+  scanFps: number;
+  message: string;
+}
+
+export type SceneScanMode = "full" | "fast";
+
+export interface SceneScanRequest {
+  sourcePath: string;
+  scanMode?: SceneScanMode;
+  rangeStartSec?: number | null;
+  rangeEndSec?: number | null;
+}
+
+export interface SceneLiveChunk {
+  sessionId: string;
+  sourcePath: string;
+  durationSec: number;
+  sourceFps: number;
+  width: number;
+  height: number;
+  codecName: string;
+  totalFrames: number;
+  previewBaseUrl: string;
+  videoStreamUrl: string | null;
+  hasExactPts: boolean;
+  scanMode: SceneScanMode;
+  engineLabel: string;
+  rangeStartFrame: number;
+  rangeEndFrame: number;
+  metricsChunk: SceneFrameMetric[];
+  cachedThumbs: number[];
+}
+
+export interface SceneScanResult {
+  sessionId: string;
+  sourcePath: string;
+  durationSec: number;
+  sourceFps: number;
+  width: number;
+  height: number;
+  codecName: string;
+  totalFrames: number;
+  previewBaseUrl: string;
+  videoStreamUrl: string | null;
+  elapsedMs: number;
+  hasExactPts: boolean;
+  scanMode: SceneScanMode;
+  engineLabel: string;
+  isKeyframeScout: boolean;
+  keyframeIndices: number[];
+  rangeStartFrame: number;
+  rangeEndFrame: number;
+  cachedThumbs: number[];
+  stoppedEarly: boolean;
+  metrics: SceneFrameMetric[];
+}
+
+export interface SceneRefineItem {
+  index: number;
+  startFrame: number;
+  endFrame: number;
+}
+
+export interface RefinedGopMetrics {
+  metrics: SceneFrameMetric[];
+  cachedThumbs: number[];
+  decodedGops: number;
+}
+
+export interface SceneExportItem {
+  index: number;
+  startFrame: number;
+  endFrame: number;
+}
+
+export interface SceneExportRequest {
+  sessionId: string;
+  sourcePath: string;
+  scenes: SceneExportItem[];
+  outputDir: string;
+  codec: "h264" | "hevc" | "prores";
+  crf: number;
+  targetFps: number;
+  targetHeight: number;
+  audioMode: AudioMode;
+}
+
+export interface SceneExportProgress {
+  completed: number;
+  total: number;
+  percent: number;
+  currentLabel: string;
+}
+
+export interface SceneExportedClip {
+  index: number;
+  startFrame: number;
+  endFrame: number;
+  frameCount: number;
+  outputPath: string;
+  sizeBytes: number;
+}
+
+export interface SceneExportResult {
+  clips: SceneExportedClip[];
+  cancelled: boolean;
 }

@@ -1,9 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import {
   Cpu,
+  FilmSlate,
   FilmStrip,
   List,
   Moon,
+  Scan,
   Scissors,
   SidebarSimple,
   Sliders,
@@ -37,6 +39,8 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: "studio", label: "Render Studio", group: "Studio", icon: FilmStrip },
   { id: "cutter", label: "Clip Cutter", group: "Studio", icon: Scissors },
+  { id: "scenes", label: "Scene Split", group: "Studio", icon: FilmSlate },
+  { id: "detect", label: "Detect Frame", group: "Studio", icon: Scan },
   { id: "models", label: "Models & Hardware", group: "System", icon: Cpu },
   { id: "toolbox", label: "Toolbox", group: "System", icon: Wrench },
   { id: "config", label: "Config", group: "System", icon: Sliders },

@@ -154,6 +154,8 @@ struct MediaServerState {
     token: String,
     entries: Mutex<HashMap<String, PathBuf>>,
     ae_dirs: Mutex<HashMap<String, PathBuf>>,
+    detect_dirs: Mutex<HashMap<String, PathBuf>>,
+    scene_dirs: Mutex<HashMap<String, PathBuf>>,
 }
 
 struct LocalMediaServer {
@@ -190,6 +192,8 @@ fn ensure_media_server() -> Result<&'static LocalMediaServer, String> {
             token: random_hex_128(),
             entries: Mutex::new(HashMap::new()),
             ae_dirs: Mutex::new(HashMap::new()),
+            detect_dirs: Mutex::new(HashMap::new()),
+            scene_dirs: Mutex::new(HashMap::new()),
         });
         let srv_state = Arc::clone(&state);
         thread::Builder::new()
@@ -214,6 +218,10 @@ fn ensure_media_server() -> Result<&'static LocalMediaServer, String> {
     }
 }
 
+pub fn register_direct_media_file(media_id: &str, path: PathBuf) -> Result<String, String> {
+    register_media_file(media_id, path)
+}
+
 fn register_media_file(media_id: &str, path: PathBuf) -> Result<String, String> {
     let srv = ensure_media_server()?;
     if let Ok(mut map) = srv.state.entries.lock() {
@@ -236,6 +244,28 @@ fn register_ae_cache_dir(cache_id: &str, dir: PathBuf) -> Result<String, String>
     ))
 }
 
+pub fn register_detect_preview_dir(session_id: &str, dir: PathBuf) -> Result<String, String> {
+    let srv = ensure_media_server()?;
+    if let Ok(mut map) = srv.state.detect_dirs.lock() {
+        map.insert(session_id.to_string(), dir);
+    }
+    Ok(format!(
+        "http://127.0.0.1:{}/detect/{}/{}",
+        srv.port, srv.state.token, session_id
+    ))
+}
+
+pub fn register_scene_preview_dir(session_id: &str, dir: PathBuf) -> Result<String, String> {
+    let srv = ensure_media_server()?;
+    if let Ok(mut map) = srv.state.scene_dirs.lock() {
+        map.insert(session_id.to_string(), dir);
+    }
+    Ok(format!(
+        "http://127.0.0.1:{}/scene/{}/{}",
+        srv.port, srv.state.token, session_id
+    ))
+}
+
 fn content_type_for_path(path: &Path) -> &'static str {
     match path
         .extension()
@@ -243,9 +273,11 @@ fn content_type_for_path(path: &Path) -> &'static str {
         .map(|s| s.to_ascii_lowercase())
         .as_deref()
     {
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("bmp") => "image/bmp",
+        Some("png") => "image/png",
         Some("mov") => "video/quicktime",
-        Some("webm") => "video/webm",
-        Some("mkv") => "video/x-matroska",
+        Some("webm") | Some("mkv") => "video/webm",
         _ => "video/mp4",
     }
 }
@@ -357,6 +389,8 @@ fn handle_http_connection(mut stream: TcpStream, state: &MediaServerState) -> st
         let path_only = target.split('?').next().unwrap_or("");
         let media_prefix = format!("/media/{}/", state.token);
         let ae_prefix = format!("/ae/{}/", state.token);
+        let detect_prefix = format!("/detect/{}/", state.token);
+        let scene_prefix = format!("/scene/{}/", state.token);
 
         let resolved: Option<(String, PathBuf)> = if let Some(media_id) =
             path_only.strip_prefix(&media_prefix)
@@ -379,6 +413,47 @@ fn handle_http_connection(mut stream: TcpStream, state: &MediaServerState) -> st
                     format!("ae:{cache_id}:{idx}"),
                     dir.join(format!("chunk_{idx:04}.mp4")),
                 ))
+            })
+        } else if let Some(rest) = path_only.strip_prefix(&detect_prefix) {
+            rest.split_once('/').and_then(|(session_id, idx_str)| {
+                let idx: u32 = idx_str.parse().ok()?;
+                let dir = state
+                    .detect_dirs
+                    .lock()
+                    .ok()
+                    .and_then(|map| map.get(session_id).cloned())?;
+                Some((
+                    format!("det:{session_id}:{idx}"),
+                    dir.join(format!("f_{idx:06}.jpg")),
+                ))
+            })
+        } else if let Some(rest) = path_only.strip_prefix(&scene_prefix) {
+            rest.split_once('/').and_then(|(session_id, idx_str)| {
+                let dir = state
+                    .scene_dirs
+                    .lock()
+                    .ok()
+                    .and_then(|map| map.get(session_id).cloned())?;
+                if let Some(clip_span) = idx_str.strip_prefix("clip_") {
+                    let (s_str, e_str) = clip_span.split_once('_')?;
+                    let sf: u32 = s_str.parse().ok()?;
+                    let ef: u32 = e_str.parse().ok()?;
+                    return Some((
+                        format!("scnclip:{session_id}:{sf}:{ef}"),
+                        dir.join(format!("clip_{sf:06}_{ef:06}.mp4")),
+                    ));
+                }
+                let idx: u32 = idx_str.parse().ok()?;
+                let jpg = dir.join(format!("f_{idx:06}.jpg"));
+                let bmp = dir.join(format!("f_{idx:06}.bmp"));
+                let chosen = if jpg.is_file() {
+                    jpg
+                } else if bmp.is_file() {
+                    bmp
+                } else {
+                    jpg
+                };
+                Some((format!("scn:{session_id}:{idx}"), chosen))
             })
         } else {
             None
@@ -1569,8 +1644,8 @@ fn run_cut_reencode(
     if let Some(fps_str) = format_ffmpeg_fps(target_fps) {
         filters.push(format!("fps={fps_str}"));
     }
-    if target_height > 0 && target_height < media.height {
-        let h_even = target_height & !1;
+    if target_height > 0 && target_height != media.height {
+        let h_even = (target_height & !1).max(2);
         filters.push(format!("scale=-2:{h_even}:flags=lanczos"));
     }
     if preserve_color {
@@ -1698,7 +1773,13 @@ pub fn export_cutter_clip(req: CutterExportRequest) -> Result<CutterExportResult
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_else(|| "mp4".to_string());
-    let mode = req.settings.mode.as_str();
+    let needs_resize =
+        req.settings.target_height > 0 && req.settings.target_height != media.height;
+    let mode = if req.settings.mode == "lossless_copy" && needs_resize {
+        "high_quality"
+    } else {
+        req.settings.mode.as_str()
+    };
     let (eff_codec, eff_crf, eff_height) = match mode {
         "lightweight" => ("h264", 22u8, req.settings.target_height),
         "high_quality" => (

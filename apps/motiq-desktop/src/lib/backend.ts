@@ -11,6 +11,12 @@ import type {
   CutterMediaPayload,
   CutterPreviewQuality,
   CutterProgressEvent,
+  DetectExportProgress,
+  DetectExportRequest,
+  DetectExportResult,
+  DetectScanProgress,
+  DetectScanRequest,
+  DetectScanResult,
   HardwareProbeResponse,
   InspectResponse,
   LogFileInfo,
@@ -24,6 +30,11 @@ import type {
   ProxyCacheInfo,
   RenderRequestPayload,
   ResumeCacheInfo,
+  SceneExportProgress,
+  SceneExportRequest,
+  SceneExportResult,
+  SceneScanProgress,
+  SceneScanResult,
   SyntheticClipInfo,
   TelemetrySnapshot,
 } from "@/types/motiq";
@@ -462,6 +473,175 @@ export async function clearProxyCache(): Promise<number> {
     return 0;
   }
   return invoke<number>("clear_proxy_cache");
+}
+
+export async function scanDetectFrames(
+  request: DetectScanRequest
+): Promise<DetectScanResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Detect Frame scanning requires the Motiq desktop app.");
+  }
+  return invoke<DetectScanResult>("scan_detect_frames", { request });
+}
+
+export async function cancelDetectScan(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("cancel_detect_scan");
+}
+
+export async function cancelDetectExport(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("cancel_detect_export");
+}
+
+export async function ensureDetectPreviewFrame(
+  sessionId: string,
+  frameIndex: number
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ensure_detect_preview_frame", { sessionId, frameIndex });
+}
+
+export async function exportDetectCleanedVideo(
+  request: DetectExportRequest
+): Promise<DetectExportResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Detect Frame export requires the Motiq desktop app.");
+  }
+  return invoke<DetectExportResult>("export_detect_cleaned_video", { request });
+}
+
+export async function subscribeDetectProgress(
+  handler: (event: DetectScanProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<DetectScanProgress>("motiq://detect-progress", (ev) =>
+    handler(ev.payload)
+  );
+}
+
+export async function subscribeDetectExportProgress(
+  handler: (event: DetectExportProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<DetectExportProgress>("motiq://detect-export-progress", (ev) =>
+    handler(ev.payload)
+  );
+}
+
+export async function scanVideoScenes(
+  request: {
+    sourcePath: string;
+    scanMode?: "full" | "fast";
+    rangeStartSec?: number | null;
+    rangeEndSec?: number | null;
+  }
+): Promise<SceneScanResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Scene Split scanning requires the Motiq desktop app.");
+  }
+  return invoke<SceneScanResult>("scan_video_scenes", { request });
+}
+
+export async function cancelSceneScan(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("cancel_scene_scan");
+}
+
+export async function stopSceneScanKeep(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("stop_scene_scan_keep");
+}
+
+export async function ensureSceneFrames(
+  sessionId: string,
+  frameIndices: number[]
+): Promise<number[]> {
+  if (!isTauriRuntime() || frameIndices.length === 0) return [];
+  return invoke<number[]>("ensure_scene_frames", { sessionId, frameIndices });
+}
+
+export async function prepareScenePreviewClip(
+  sessionId: string,
+  startFrame: number,
+  endFrame: number
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Scene preview clip requires the Motiq desktop app.");
+  }
+  return invoke<string>("prepare_scene_preview_clip", {
+    sessionId,
+    startFrame,
+    endFrame,
+  });
+}
+
+export async function refineSceneGops(
+  sessionId: string,
+  items: { index: number; startFrame: number; endFrame: number }[]
+): Promise<{
+  metrics: import("@/types/motiq").SceneFrameMetric[];
+  cachedThumbs: number[];
+  decodedGops: number;
+}> {
+  if (!isTauriRuntime() || items.length === 0) {
+    return { metrics: [], cachedThumbs: [], decodedGops: 0 };
+  }
+  return invoke("refine_scene_gops", { sessionId, items });
+}
+
+export async function resolveSceneTimeRange(
+  sessionId: string,
+  startFrame: number,
+  endFrame: number
+): Promise<[number, number]> {
+  if (!isTauriRuntime()) return [0, 0];
+  return invoke<[number, number]>("resolve_scene_time_range", {
+    sessionId,
+    startFrame,
+    endFrame,
+  });
+}
+
+export async function exportSelectedScenes(
+  request: SceneExportRequest
+): Promise<SceneExportResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Scene Split export requires the Motiq desktop app.");
+  }
+  return invoke<SceneExportResult>("export_selected_scenes", { request });
+}
+
+export async function cancelSceneExport(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("cancel_scene_export");
+}
+
+export async function subscribeSceneScanProgress(
+  handler: (event: SceneScanProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<SceneScanProgress>("motiq://scene-scan-progress", (ev) =>
+    handler(ev.payload)
+  );
+}
+
+export async function subscribeSceneLiveChunk(
+  handler: (event: import("@/types/motiq").SceneLiveChunk) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<import("@/types/motiq").SceneLiveChunk>("motiq://scene-live-chunk", (ev) =>
+    handler(ev.payload)
+  );
+}
+
+export async function subscribeSceneExportProgress(
+  handler: (event: SceneExportProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<SceneExportProgress>("motiq://scene-export-progress", (ev) =>
+    handler(ev.payload)
+  );
 }
 
 export async function pickVideoFiles(): Promise<string[]> {

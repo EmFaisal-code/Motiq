@@ -1,6 +1,7 @@
 pub mod ncnn_vulkan;
 pub mod rife;
 pub mod sr;
+pub mod transnet;
 
 pub use ncnn_vulkan::{
     MidpointFlow, RifeVulkanEngine, VulkanNcnnStatus, compute_scaled_dims, downsample_frame_to_rgb8,
@@ -8,6 +9,10 @@ pub use ncnn_vulkan::{
 };
 pub use rife::{RifeOnnxEngine, VfiEngine};
 pub use sr::SrOnnxEngine;
+pub use transnet::{
+    TRANSNET_FRAME_BYTES, TRANSNET_H, TRANSNET_W, TransNetFramePred, TransNetModelInfo,
+    TransNetV2Engine, benchmark_transnet, nv12_to_transnet_rgb48x27, rgb8_to_transnet_rgb48x27,
+};
 
 use std::fs;
 use std::path::{Path, PathBuf};

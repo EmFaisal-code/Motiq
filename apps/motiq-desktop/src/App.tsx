@@ -3,8 +3,10 @@ import { listen } from "@tauri-apps/api/event";
 import { AppShell } from "@/components/AppShell";
 import { ClipCutterView } from "@/components/ClipCutterView";
 import { ConfigView } from "@/components/ConfigView";
+import { DetectFrameView } from "@/components/DetectFrameView";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ModelsHardwareView } from "@/components/ModelsHardwareView";
+import { SceneSplitView } from "@/components/SceneSplitView";
 import { ToolboxView } from "@/components/ToolboxView";
 import { VideoQueueStage } from "@/components/VideoQueueStage";
 import {
@@ -29,6 +31,7 @@ import type {
   ColorProfileOverride,
   ContainerFormat,
   DedupMode,
+  DetectClipHandoff,
   EncodeSpeedPreset,
   EncoderBackendChoice,
   HardwareProbeResponse,
@@ -217,6 +220,13 @@ export function App() {
   const [cutterDropRequest, setCutterDropRequest] = useState<{ path: string; seq: number } | null>(
     null
   );
+  const [sceneDropRequest, setSceneDropRequest] = useState<{ path: string; seq: number } | null>(
+    null
+  );
+  const [detectIncomingRequest, setDetectIncomingRequest] = useState<{
+    clips: DetectClipHandoff[];
+    seq: number;
+  } | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = window.localStorage.getItem("motiq-theme");
     return saved === "light" ? "light" : "dark";
@@ -860,6 +870,26 @@ export function App() {
             `Clip Cutter opened ${extractFileName(paths[0])} (first of ${paths.length} dropped videos).`
           );
         }
+        return;
+      }
+
+      if (activeTabRef.current === "scenes") {
+        setSceneDropRequest((prev) => ({ path: paths[0], seq: (prev?.seq ?? 0) + 1 }));
+        return;
+      }
+
+      if (activeTabRef.current === "detect") {
+        const incoming: DetectClipHandoff[] = paths.map((p, i) => ({
+          id: `drop-${Date.now()}-${i}`,
+          label: extractFileName(p),
+          sourcePath: p,
+          startSec: null,
+          endSec: null,
+        }));
+        setDetectIncomingRequest((prev) => ({
+          clips: incoming,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
         return;
       }
 
@@ -1870,6 +1900,54 @@ export function App() {
           isActive={activeTab === "cutter"}
           droppedFile={cutterDropRequest}
           onSendClipsToQueue={(paths) => {
+            setActiveTab("studio");
+            void enqueueNativePaths(paths);
+          }}
+          onSendToDetectFrame={(clips) => {
+            setDetectIncomingRequest((prev) => ({
+              clips,
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            setActiveTab("detect");
+          }}
+          onLog={appendLog}
+          isTauri={isTauri}
+        />
+      </div>
+
+      <div
+        className={
+          activeTab === "scenes" ? "flex min-h-0 flex-1 overflow-hidden" : "hidden"
+        }
+      >
+        <SceneSplitView
+          isActive={activeTab === "scenes"}
+          droppedFile={sceneDropRequest}
+          onSendToDetectFrame={(clips) => {
+            setDetectIncomingRequest((prev) => ({
+              clips,
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            setActiveTab("detect");
+          }}
+          onSendToRenderQueue={(paths) => {
+            setActiveTab("studio");
+            void enqueueNativePaths(paths);
+          }}
+          onLog={appendLog}
+          isTauri={isTauri}
+        />
+      </div>
+
+      <div
+        className={
+          activeTab === "detect" ? "flex min-h-0 flex-1 overflow-hidden" : "hidden"
+        }
+      >
+        <DetectFrameView
+          isActive={activeTab === "detect"}
+          incomingClips={detectIncomingRequest}
+          onSendToRenderQueue={(paths) => {
             setActiveTab("studio");
             void enqueueNativePaths(paths);
           }}
