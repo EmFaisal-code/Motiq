@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
+  ArrowSquareOut,
   DownloadSimple,
   FolderOpen,
   Trash,
@@ -22,6 +23,7 @@ import type {
   PostRenderAction,
   ProxyCacheInfo,
   ResumeCacheInfo,
+  UpdateCheckResult,
 } from "@/types/motiq";
 
 interface ConfigViewProps {
@@ -38,6 +40,14 @@ interface ConfigViewProps {
   chunkFrames: number;
   onChangeChunkFrames: (frames: number) => void;
   containerFormat: string;
+  appVersion: string;
+  autoCheckUpdates: boolean;
+  onChangeAutoCheckUpdates: (enabled: boolean) => void;
+  updateInfo: UpdateCheckResult | null;
+  updateChecking: boolean;
+  updateError: string | null;
+  onCheckUpdatesNow: () => void;
+  onOpenExternalUrl: (url: string) => void;
   onExportConfig: () => string;
   onImportConfig: (jsonText: string) => { ok: boolean; error?: string };
   onResetAllSettings: () => void;
@@ -67,6 +77,14 @@ export function ConfigView({
   chunkFrames,
   onChangeChunkFrames,
   containerFormat,
+  appVersion,
+  autoCheckUpdates,
+  onChangeAutoCheckUpdates,
+  updateInfo,
+  updateChecking,
+  updateError,
+  onCheckUpdatesNow,
+  onOpenExternalUrl,
   onExportConfig,
   onImportConfig,
   onResetAllSettings,
@@ -525,6 +543,151 @@ export function ConfigView({
               <Trash size={13} aria-hidden="true" />
               <span>Clear Cutter Cache</span>
             </button>
+          </div>
+        </section>
+
+        {/* Software Updates */}
+        <section
+          aria-labelledby="cfg-updates-heading"
+          className="flex flex-col gap-4 rounded-[8px] border p-4"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="cfg-updates-heading" className="font-display text-[15px] font-semibold">
+                Software Updates
+              </h2>
+              <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
+                Installed version{" "}
+                <span
+                  className="font-mono-tabular font-medium"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Motiq v{appVersion}
+                </span>
+                . Checks official GitHub Releases without downloading files in the background.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={updateChecking}
+                onClick={onCheckUpdatesNow}
+                className="btn-secondary flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium disabled:opacity-50"
+              >
+                <ArrowClockwise
+                  size={14}
+                  aria-hidden="true"
+                  className={updateChecking ? "animate-spin" : ""}
+                />
+                <span>{updateChecking ? "Checking..." : "Check for Updates"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenExternalUrl(
+                    updateInfo?.releaseUrl || "https://github.com/EmFaisal-code/Motiq/releases"
+                  )
+                }
+                className="btn-quiet flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium"
+              >
+                <ArrowSquareOut size={14} aria-hidden="true" />
+                <span>Releases Page</span>
+              </button>
+            </div>
+          </div>
+
+          {updateError && (
+            <p
+              role="alert"
+              className="rounded-[6px] border px-3 py-2 text-[12px]"
+              style={{
+                backgroundColor: "var(--status-error-bg)",
+                borderColor: "var(--status-error)",
+                color: "var(--status-error)",
+              }}
+            >
+              {updateError}
+            </p>
+          )}
+
+          {!updateError && updateInfo && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2.5 text-[12px]"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: updateInfo.updateAvailable
+                  ? "var(--accent-highlight)"
+                  : "var(--border-subtle)",
+              }}
+            >
+              <div className="min-w-0">
+                {updateInfo.updateAvailable ? (
+                  <>
+                    <p className="font-medium" style={{ color: "var(--text-primary)" }}>
+                      Update available: Motiq v{updateInfo.latestVersion}
+                    </p>
+                    <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      Current version v{updateInfo.currentVersion}. Download the installer or
+                      portable package from GitHub Releases.
+                    </p>
+                  </>
+                ) : updateInfo.noReleasesYet ? (
+                  <p style={{ color: "var(--text-secondary)" }}>
+                    Running Motiq v{updateInfo.currentVersion}. No newer GitHub Release is published
+                    yet.
+                  </p>
+                ) : (
+                  <p style={{ color: "var(--status-ready)" }}>
+                    Motiq v{updateInfo.currentVersion} is up to date (latest release v
+                    {updateInfo.latestVersion}).
+                  </p>
+                )}
+              </div>
+
+              {updateInfo.updateAvailable && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenExternalUrl(
+                      updateInfo.installerUrl ??
+                        updateInfo.portableUrl ??
+                        updateInfo.releaseUrl
+                    )
+                  }
+                  className="btn-primary flex h-8 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-semibold"
+                >
+                  <DownloadSimple size={14} aria-hidden="true" />
+                  <span>
+                    {updateInfo.installerUrl
+                      ? `Download v${updateInfo.latestVersion}`
+                      : "Open Release"}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div
+            className="flex items-center justify-between gap-4 border-t pt-3"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <div>
+              <span className="block text-[13px] font-medium">
+                Check for updates automatically on launch
+              </span>
+              <span className="block text-[11px]" style={{ color: "var(--text-muted)" }}>
+                Quietly checks GitHub Releases on startup and shows a dismissible banner only when a
+                newer version is available.
+              </span>
+            </div>
+            <Switch
+              id="cfg-auto-check-updates"
+              checked={autoCheckUpdates}
+              onCheckedChange={onChangeAutoCheckUpdates}
+              aria-label="Check for updates automatically on launch"
+            />
           </div>
         </section>
 

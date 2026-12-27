@@ -1129,6 +1129,215 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     spawn_explorer(&target, target.is_dir())
 }
 
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const GITHUB_RELEASES_API: &str = "https://api.github.com/repos/EmFaisal-code/Motiq/releases/latest";
+const GITHUB_RELEASES_PAGE: &str = "https://github.com/EmFaisal-code/Motiq/releases";
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct UpdateCheckResult {
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    no_releases_yet: bool,
+    release_name: String,
+    release_notes: String,
+    release_url: String,
+    installer_url: Option<String>,
+    portable_url: Option<String>,
+    published_at: Option<String>,
+}
+
+fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?.trim();
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver_tuple(current), parse_semver_tuple(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
+
+fn parse_github_release_payload(body: &str, current_version: &str) -> Result<UpdateCheckResult, String> {
+    let json: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("Invalid GitHub release payload: {e}"))?;
+    let tag = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if tag.is_empty() {
+        return Err("GitHub release is missing tag_name.".to_string());
+    }
+    let latest_clean = tag.trim_start_matches(['v', 'V']).to_string();
+    let release_name = json
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(tag)
+        .to_string();
+    let release_notes = json
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let release_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.starts_with("https://github.com/"))
+        .unwrap_or(GITHUB_RELEASES_PAGE)
+        .to_string();
+    let published_at = json
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let mut installer_url: Option<String> = None;
+    let mut portable_url: Option<String> = None;
+    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+        for asset in assets {
+            let name = asset
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let dl = asset
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .filter(|u| u.starts_with("https://github.com/"))
+                .map(|s| s.to_string());
+            let Some(url) = dl else { continue };
+            if name.ends_with(".exe") && (name.contains("setup") || installer_url.is_none()) {
+                installer_url = Some(url);
+            } else if name.ends_with(".zip") && portable_url.is_none() {
+                portable_url = Some(url);
+            }
+        }
+    }
+
+    Ok(UpdateCheckResult {
+        current_version: current_version.to_string(),
+        update_available: is_newer_version(current_version, &latest_clean),
+        latest_version: latest_clean,
+        no_releases_yet: false,
+        release_name,
+        release_notes,
+        release_url,
+        installer_url,
+        portable_url,
+        published_at,
+    })
+}
+
+#[tauri::command]
+fn get_app_version() -> String {
+    APP_VERSION.to_string()
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let user_agent = format!("Motiq/{APP_VERSION}");
+        let output = silent_command("curl.exe")
+            .args([
+                "-L",
+                "--silent",
+                "--show-error",
+                "--max-time",
+                "8",
+                "-w",
+                "\n%{http_code}",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                &format!("User-Agent: {user_agent}"),
+                GITHUB_RELEASES_API,
+            ])
+            .output()
+            .map_err(|e| format!("Failed to reach update server: {e}"))?;
+
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "Unable to reach GitHub Releases (offline or network blocked).".to_string()
+            } else {
+                format!("Update check failed: {err}")
+            });
+        }
+
+        let raw = String::from_utf8_lossy(&output.stdout);
+        let (body, code_str) = raw
+            .rsplit_once('\n')
+            .map(|(b, c)| (b.trim(), c.trim()))
+            .unwrap_or((raw.trim(), ""));
+        let status_code = code_str.parse::<u16>().unwrap_or(0);
+
+        if status_code == 404 {
+            return Ok(UpdateCheckResult {
+                current_version: APP_VERSION.to_string(),
+                latest_version: APP_VERSION.to_string(),
+                update_available: false,
+                no_releases_yet: true,
+                release_name: String::new(),
+                release_notes: String::new(),
+                release_url: GITHUB_RELEASES_PAGE.to_string(),
+                installer_url: None,
+                portable_url: None,
+                published_at: None,
+            });
+        }
+        if status_code == 403 {
+            return Err(
+                "GitHub API rate limit reached. Open the Releases page to check manually."
+                    .to_string(),
+            );
+        }
+        if status_code != 200 {
+            return Err(format!(
+                "Update server returned HTTP {status_code}. Check your connection or try later."
+            ));
+        }
+
+        parse_github_release_payload(body, APP_VERSION)
+    })
+    .await
+    .map_err(|e| format!("Update check task failed: {e}"))?
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let allowed = trimmed.starts_with("https://github.com/EmFaisal-code/Motiq")
+        || trimmed.starts_with("https://objects.githubusercontent.com/");
+    if !allowed
+        || trimmed.contains(['"', '\'', '&', '|', ';', '<', '>', '\r', '\n'])
+    {
+        return Err("Refused to open untrusted external URL.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        silent_command("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", trimmed])
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = trimmed;
+        Err("Opening external URLs is currently supported on Windows.".to_string())
+    }
+}
+
 #[tauri::command]
 fn open_models_folder() -> Result<String, String> {
     let dir = find_workspace_root().join("models").join("cache");
@@ -1701,6 +1910,9 @@ fn main() {
             cancel_render,
             run_model_benchmark,
             download_model,
+            get_app_version,
+            check_app_update,
+            open_external_url,
             reveal_in_explorer,
             open_models_folder,
             open_logs_folder,
@@ -1778,5 +1990,43 @@ mod tests {
             dir_arg,
             r#""D:\Videos\1Project\[Test] Space Name\clip.mp4""#
         );
+    }
+
+    #[test]
+    fn semver_comparison_detects_newer_releases() {
+        assert!(!is_newer_version("1.3.0", "v1.3.0"));
+        assert!(!is_newer_version("1.3.0", "1.2.9"));
+        assert!(!is_newer_version("1.3.0", "v0.1.0"));
+        assert!(is_newer_version("1.3.0", "v1.3.1"));
+        assert!(is_newer_version("1.3.0", "1.4.0"));
+        assert!(is_newer_version("1.3.0", "v2.0.0"));
+        assert!(is_newer_version("1.3.0", "v1.3.1-beta.1"));
+    }
+
+    #[test]
+    fn github_release_json_parses_installer_and_portable_assets() {
+        let sample = r#"{
+            "tag_name": "v1.4.0",
+            "name": "Motiq v1.4.0",
+            "body": "- Faster RIFE\n- Better 2D Anime detection",
+            "html_url": "https://github.com/EmFaisal-code/Motiq/releases/tag/v1.4.0",
+            "published_at": "2026-12-30T10:00:00Z",
+            "assets": [
+                {
+                    "name": "Motiq-v1.4.0-win64-Setup.exe",
+                    "browser_download_url": "https://github.com/EmFaisal-code/Motiq/releases/download/v1.4.0/Motiq-v1.4.0-win64-Setup.exe"
+                },
+                {
+                    "name": "Motiq-v1.4.0-win64.zip",
+                    "browser_download_url": "https://github.com/EmFaisal-code/Motiq/releases/download/v1.4.0/Motiq-v1.4.0-win64.zip"
+                }
+            ]
+        }"#;
+        let parsed = parse_github_release_payload(sample, "1.3.0").expect("valid payload");
+        assert!(parsed.update_available);
+        assert_eq!(parsed.current_version, "1.3.0");
+        assert_eq!(parsed.latest_version, "1.4.0");
+        assert!(parsed.installer_url.as_deref().unwrap().ends_with("Setup.exe"));
+        assert!(parsed.portable_url.as_deref().unwrap().ends_with(".zip"));
     }
 }

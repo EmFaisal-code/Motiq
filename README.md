@@ -65,9 +65,9 @@ cargo test -p motiq-desktop
 cargo build --release -p motiq-desktop --features tauri/custom-protocol
 ```
 
-## Portable Release
+## Releases (Installer & Portable)
 
-Prebuilt Windows x64 portable packages (`Motiq-v0.1.0-win64.zip`, bundling FFmpeg, `libmpv-2.dll`, ONNX Runtime, and default RIFE models) are distributed via **GitHub Releases** rather than committed directly to Git.
+Prebuilt Windows x64 installer (`Motiq-v1.3.0-win64-Setup.exe`) and portable (`Motiq-v1.3.0-win64.zip`) packages — bundling FFmpeg, `libmpv-2.dll`, ONNX Runtime, and default RIFE models — are distributed via **GitHub Releases** rather than committed directly to Git.
 
 ## License
 

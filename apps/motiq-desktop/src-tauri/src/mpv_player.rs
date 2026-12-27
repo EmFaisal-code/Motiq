@@ -216,10 +216,21 @@ pub fn find_libmpv_dll(workspace_root: &Path) -> Option<PathBuf> {
     candidates.push(
         workspace_root
             .join("dist")
-            .join("Motiq-v0.1.0-win64")
+            .join(format!("Motiq-v{}-win64", env!("CARGO_PKG_VERSION")))
             .join("runtime")
             .join("libmpv-2.dll"),
     );
+    if let Ok(entries) = std::fs::read_dir(workspace_root.join("dist")) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let candidate = p.join("runtime").join("libmpv-2.dll");
+                if candidate.is_file() {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
     candidates.into_iter().find(|p| p.is_file())
 }
 

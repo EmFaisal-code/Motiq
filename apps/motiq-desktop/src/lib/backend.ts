@@ -37,6 +37,7 @@ import type {
   SceneScanResult,
   SyntheticClipInfo,
   TelemetrySnapshot,
+  UpdateCheckResult,
 } from "@/types/motiq";
 
 declare global {
@@ -205,6 +206,39 @@ export async function downloadModel(modelId: string): Promise<string> {
     throw new Error("Model downloads require the Motiq desktop app.");
   }
   return invoke<string>("download_model", { modelId });
+}
+
+export async function getAppVersion(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return "1.3.0";
+  }
+  return invoke<string>("get_app_version");
+}
+
+export async function checkAppUpdate(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      currentVersion: "1.3.0",
+      latestVersion: "1.3.0",
+      updateAvailable: false,
+      noReleasesYet: true,
+      releaseName: "",
+      releaseNotes: "",
+      releaseUrl: "https://github.com/EmFaisal-code/Motiq/releases",
+      installerUrl: null,
+      portableUrl: null,
+      publishedAt: null,
+    };
+  }
+  return invoke<UpdateCheckResult>("check_app_update");
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  return invoke<void>("open_external_url", { url });
 }
 
 export async function revealInExplorer(path: string): Promise<void> {

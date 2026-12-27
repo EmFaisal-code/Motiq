@@ -801,3 +801,16 @@ export interface SceneExportResult {
   clips: SceneExportedClip[];
   cancelled: boolean;
 }
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  noReleasesYet: boolean;
+  releaseName: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  installerUrl: string | null;
+  portableUrl: string | null;
+  publishedAt: string | null;
+}

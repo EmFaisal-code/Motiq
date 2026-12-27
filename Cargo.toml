@@ -12,12 +12,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.0"
+version = "1.3.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 authors = ["Motiq Contributors"]
-repository = ""
+repository = "https://github.com/EmFaisal-code/Motiq"
 
 [workspace.dependencies]
 anyhow = "1.0.105"

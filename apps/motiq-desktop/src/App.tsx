@@ -11,11 +11,14 @@ import { ToolboxView } from "@/components/ToolboxView";
 import { VideoQueueStage } from "@/components/VideoQueueStage";
 import {
   cancelRender,
+  checkAppUpdate,
   deleteJobCheckpoint,
+  getAppVersion,
   getModels,
   getUniqueOutputPath,
   inspectMedia,
   isTauriRuntime,
+  openExternalUrl,
   pickDirectory,
   pickOutputFile,
   pickVideoFiles,
@@ -48,6 +51,7 @@ import type {
   RoiMask,
   SceneDetectConfig,
   ThemeMode,
+  UpdateCheckResult,
   WorkspaceTab,
 } from "@/types/motiq";
 
@@ -281,6 +285,26 @@ export function App() {
   const [logPanelOpen, setLogPanelOpen] = useState(false);
   const [logJobFilter, setLogJobFilter] = useState("all");
 
+  // App Version & GitHub Releases Update Checker
+  const [appVersion, setAppVersion] = useState<string>("1.3.0");
+  const [autoCheckUpdates, setAutoCheckUpdates] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("motiq.autoCheckUpdates") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("motiq.dismissedUpdateVersion") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
   const launchingRef = useRef(false);
   const hasSavedRamRef = useRef(
     autoSaveDefault &&
@@ -432,6 +456,83 @@ export function App() {
       ...prev.slice(0, 99),
     ]);
   }, []);
+
+  const handleChangeAutoCheckUpdates = useCallback((enabled: boolean) => {
+    setAutoCheckUpdates(enabled);
+    try {
+      window.localStorage.setItem("motiq.autoCheckUpdates", enabled ? "true" : "false");
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const handleDismissUpdateBanner = useCallback(() => {
+    if (!updateInfo?.latestVersion) return;
+    setDismissedUpdateVersion(updateInfo.latestVersion);
+    try {
+      window.localStorage.setItem("motiq.dismissedUpdateVersion", updateInfo.latestVersion);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [updateInfo]);
+
+  const runUpdateCheck = useCallback(
+    async (silent: boolean) => {
+      setUpdateChecking(true);
+      if (!silent) setUpdateError(null);
+      try {
+        const res = await checkAppUpdate();
+        setUpdateInfo(res);
+        setUpdateError(null);
+        if (res.updateAvailable) {
+          appendLog(
+            "info",
+            `Update available: Motiq v${res.latestVersion} (installed v${res.currentVersion}).`
+          );
+        } else if (!silent) {
+          appendLog("info", `Motiq v${res.currentVersion} is up to date.`);
+        }
+      } catch (err) {
+        if (!silent) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setUpdateError(msg);
+          appendLog("warn", msg);
+        }
+      } finally {
+        setUpdateChecking(false);
+      }
+    },
+    [appendLog]
+  );
+
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void openExternalUrl(url).catch((err) => {
+        appendLog("error", err instanceof Error ? err.message : String(err));
+      });
+    },
+    [appendLog]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void getAppVersion()
+      .then((ver) => {
+        if (active && ver) setAppVersion(ver);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri || !autoCheckUpdates) return;
+    const timer = window.setTimeout(() => {
+      void runUpdateCheck(true);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [isTauri, autoCheckUpdates, runUpdateCheck]);
 
   const appendRenderLog = useCallback(
     (payload: {
@@ -1670,6 +1771,13 @@ export function App() {
       mobileNavOpen={mobileNavOpen}
       onSetMobileNavOpen={setMobileNavOpen}
       hardware={hardware}
+      appVersion={appVersion}
+      updateInfo={updateInfo}
+      updateBannerDismissed={Boolean(
+        updateInfo?.latestVersion && dismissedUpdateVersion === updateInfo.latestVersion
+      )}
+      onDismissUpdateBanner={handleDismissUpdateBanner}
+      onOpenExternalUrl={handleOpenExternalUrl}
       isTauri={isTauri}
     >
       {activeTab === "studio" && (
@@ -1996,6 +2104,16 @@ export function App() {
           chunkFrames={chunkFrames}
           onChangeChunkFrames={setChunkFrames}
           containerFormat={containerFormat}
+          appVersion={appVersion}
+          autoCheckUpdates={autoCheckUpdates}
+          onChangeAutoCheckUpdates={handleChangeAutoCheckUpdates}
+          updateInfo={updateInfo}
+          updateChecking={updateChecking}
+          updateError={updateError}
+          onCheckUpdatesNow={() => {
+            void runUpdateCheck(false);
+          }}
+          onOpenExternalUrl={handleOpenExternalUrl}
           onExportConfig={handleExportConfig}
           onImportConfig={handleImportConfig}
           onResetAllSettings={handleResetAllSettings}
