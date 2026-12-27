@@ -59,7 +59,7 @@ pub struct DetectScanRequest {
     pub max_preview_frames: Option<u32>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectHotBlockDto {
     pub col: u8,
@@ -68,7 +68,7 @@ pub struct DetectHotBlockDto {
     pub luma_delta: f32,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectFrameEntry {
     pub frame_index: u32,
@@ -89,6 +89,14 @@ pub struct DetectFrameEntry {
     pub anchor_residual: f32,
     pub min_block_zncc: f32,
     pub is_flat_frame: bool,
+    pub active_blocks_soft: u8,
+    pub active_blocks_strong: u8,
+    pub largest_cluster_blocks: u8,
+    pub strong_cluster_blocks: u8,
+    pub cluster_span_w: u8,
+    pub cluster_span_h: u8,
+    pub motion_pixel_pct: f32,
+    pub subtitle_band_ratio: f32,
     pub hot_blocks: Vec<DetectHotBlockDto>,
 }
 
@@ -113,6 +121,14 @@ impl From<FrameAnalysis> for DetectFrameEntry {
             anchor_residual: a.anchor_residual,
             min_block_zncc: a.min_block_zncc,
             is_flat_frame: a.is_flat_frame,
+            active_blocks_soft: a.active_blocks_soft,
+            active_blocks_strong: a.active_blocks_strong,
+            largest_cluster_blocks: a.largest_cluster_blocks,
+            strong_cluster_blocks: a.strong_cluster_blocks,
+            cluster_span_w: a.cluster_span_w,
+            cluster_span_h: a.cluster_span_h,
+            motion_pixel_pct: a.motion_pixel_pct,
+            subtitle_band_ratio: a.subtitle_band_ratio,
             hot_blocks: a
                 .hot_blocks
                 .into_iter()
@@ -413,9 +429,14 @@ pub fn scan_detect_frames(
         "-pix_fmt",
         "rgb24",
         "pipe:1",
-        // Output 2: exact-frame JPEG previews (capped at preview_cap)
+        // Output 2: exact-frame JPEG previews (capped at preview_cap).
+        // CRITICAL: `-fps_mode passthrough` is a per-output option in FFmpeg and MUST be repeated
+        // here; otherwise MP4s with non-zero start PTS (e.g. 0.041s B-frame edit lists) fall back
+        // to CFR, duplicate frame 0, and shift every preview JPEG by +1 frame vs telemetry!
         "-map",
         "[out_p]",
+        "-fps_mode",
+        "passthrough",
         "-frames:v",
         &preview_cap.to_string(),
         "-q:v",
@@ -1285,5 +1306,160 @@ mod tests {
         let _ = std::fs::remove_dir_all(&out_dir);
         let _ = std::fs::remove_dir_all(&session_dir);
         let _ = std::fs::remove_file(&tmp_mp4);
+    }
+
+    #[test]
+    #[ignore]
+    fn verify_35_anime_detect_suite() {
+        use motiq_vision::deadframe::{Anime2DThresholds, classify_sequence_anime_2d};
+
+        let Ok(dump_path) = std::env::var("MOTIQ_DET_DUMP_JSON") else {
+            return;
+        };
+        if !Path::new(&dump_path).is_file() {
+            return;
+        }
+        let items: Vec<serde_json::Value> = serde_json::from_str(
+            &std::fs::read_to_string(&dump_path).expect("read cached anime detect json"),
+        )
+        .expect("parse cached anime detect json");
+
+        let to_analysis = |e: &DetectFrameEntry| -> FrameAnalysis {
+            let cls = match e.classification.as_str() {
+                "deadframe" => FrameMotionClass::Deadframe,
+                "light_only" => FrameMotionClass::LightOnly,
+                "camera_only" => FrameMotionClass::CameraOnly,
+                "scene_cut" => FrameMotionClass::SceneCut,
+                _ => FrameMotionClass::Active,
+            };
+            FrameAnalysis {
+                frame_index: e.frame_index,
+                timestamp_sec: e.timestamp_sec,
+                classification: cls,
+                luma_mad_pct: e.luma_mad_pct,
+                max_block_luma_delta_pct: e.max_block_luma_delta_pct,
+                global_zncc: e.global_zncc,
+                grad_corr: e.grad_corr,
+                cut_score: e.cut_score,
+                camera_dx: e.camera_dx,
+                camera_dy: e.camera_dy,
+                camera_shift_px: e.camera_shift_px,
+                camera_zoom_pct: e.camera_zoom_pct,
+                camera_inlier_ratio: e.camera_inlier_ratio,
+                residual_motion: e.residual_motion,
+                peak_block_residual: e.peak_block_residual,
+                anchor_residual: e.anchor_residual,
+                min_block_zncc: e.min_block_zncc,
+                is_flat_frame: e.is_flat_frame,
+                active_blocks_soft: e.active_blocks_soft,
+                active_blocks_strong: e.active_blocks_strong,
+                largest_cluster_blocks: e.largest_cluster_blocks,
+                strong_cluster_blocks: e.strong_cluster_blocks,
+                cluster_span_w: e.cluster_span_w,
+                cluster_span_h: e.cluster_span_h,
+                motion_pixel_pct: e.motion_pixel_pct,
+                subtitle_band_ratio: e.subtitle_band_ratio,
+                hot_blocks: Vec::new(),
+            }
+        };
+
+        for item in &items {
+            let name = item["clip"].as_str().unwrap_or("clip");
+            let dtos: Vec<DetectFrameEntry> =
+                serde_json::from_value(item["frames"].clone()).expect("parse frames");
+            let analyses: Vec<FrameAnalysis> = dtos.iter().map(to_analysis).collect();
+            let c2d = classify_sequence_anime_2d(&analyses, Anime2DThresholds::balanced(), true, true);
+
+            let act = c2d
+                .iter()
+                .filter(|&&c| matches!(c, FrameMotionClass::Active | FrameMotionClass::SceneCut))
+                .count();
+            let dead = c2d.iter().filter(|&&c| c == FrameMotionClass::Deadframe).count();
+            let cam = c2d.iter().filter(|&&c| c == FrameMotionClass::CameraOnly).count();
+            let lit = c2d.iter().filter(|&&c| c == FrameMotionClass::LightOnly).count();
+            eprintln!("  [{name:58}] n={:3} -> act={:2} dead={:3} cam={:2} lit={:2}", analyses.len(), act, dead, cam, lit);
+
+            if name.contains("01_scene110") {
+                assert_eq!(act, 6, "Grisaia scene110 must keep only 6 real poses and filter 42 lip-flaps");
+                assert_eq!(lit, 0, "Lip-flaps must never pollute LightOnly");
+            } else if name.contains("01_scene21") {
+                assert_eq!(act, 22, "Grisaia scene21 must filter all lip-flaps");
+                assert_eq!(lit, 0, "Grisaia scene21 lip-flaps must be Deadframe, not LightOnly");
+            } else if name.contains("01_scene25") {
+                assert_eq!(act, 10, "Grisaia scene25 must keep all 10 real head/arm frames (incl f022)");
+            } else if name.contains("01_scene34") {
+                assert_eq!(act, 9, "Grisaia scene34 close-up face must keep all 9 active frames");
+            } else if name.contains("01_scene35") {
+                assert_eq!(act, 1, "Grisaia scene35 24fps letterboxed tilt over static body must yield 1 active");
+                assert!(cam >= 50, "Grisaia scene35 must identify >=50 CameraOnly tilt frames, got {cam}");
+            } else if name.contains("01_scene63") {
+                assert_eq!(act, 10, "Grisaia scene63 must eliminate all 35 codec-grain held frames");
+            } else if name.contains("19_scene273") {
+                assert_eq!(act, 17, "Nanatsu scene273 must preserve walking + idle cape/hair sway");
+                assert_eq!(cam, 0, "Static moon shot must have 0 false CameraOnly jitter");
+            } else if name.contains("19_scene295") {
+                assert_eq!(act, 12, "Nanatsu scene295 must keep 12 sword-lift poses and drop blinks/grain");
+            } else if name.contains("19_scene330") {
+                assert_eq!(act, 16, "Nanatsu scene330 must keep exact 16 on-3s body poses and drop bg clouds");
+            } else if name.contains("07_scene40") {
+                assert_eq!(act, 14, "NGNL scene40 must keep all 14 even tail-motion frames");
+                assert_eq!(cam, 13, "NGNL scene40 must flag all 13 odd pan-only frames as CameraOnly");
+            } else if name.contains("07_scene82") {
+                assert_eq!(act, 19, "NGNL scene82 must keep 19 head/body turns and drop all lip-flaps");
+                assert_eq!(lit, 0, "NGNL scene82 lip-flaps must not pollute LightOnly");
+            } else if name.contains("07_scene27") {
+                assert_eq!(act, 42, "NGNL scene27 pure on-1s sakuga action must keep all 42/42 frames");
+            } else if name.contains("07_scene143") {
+                assert_eq!(
+                    act, 28,
+                    "NGNL scene143 on-3s/2s Jibril over 24fps halo must keep exact 28 poses and catch all 50 halo-only frames"
+                );
+            } else if name.contains("19_scene113") {
+                assert_eq!(
+                    act, 16,
+                    "Nanatsu scene113 on-3s/2s Meliodas over drifting clouds must keep 16 poses and filter cloud valleys"
+                );
+            } else if name.contains("19_scene05") {
+                assert_eq!(act, 21, "Nanatsu scene05 must filter zooming-ground camera valleys");
+                assert!(cam >= 23, "Nanatsu scene05 must identify >=23 CameraOnly frames, got {cam}");
+            }
+        }
+
+        // Also run a live scan on NGNL 07_scene143.mp4 (start_time=0.041s, 78 frames) to prove
+        // preview JPEG f_000036.jpg is 100% frame-aligned with analyzed frame #36 (zero +1 CFR shift!).
+        let live_clip = Path::new(r"D:\Download\StudioDownload\Sampel\[Kusonime] No Game No Life BD - 07_scene143.mp4");
+        if live_clip.is_file() {
+            let scan = scan_detect_frames(
+                DetectScanRequest {
+                    source_path: live_clip.to_string_lossy().to_string(),
+                    start_sec: None,
+                    end_sec: None,
+                    exact_frames: None,
+                    max_preview_frames: Some(100),
+                },
+                |_| {},
+            )
+            .expect("live scan of NGNL scene143 must succeed");
+            assert_eq!(scan.total_frames, 78);
+            // Verify preview JPEG count is exact (78 files: f_000000.jpg .. f_000077.jpg, NO extra f_000078.jpg!)
+            let session_dir = proxy_cache_dir().join(format!("detect_{}", scan.session_id));
+            let jpg_count = std::fs::read_dir(&session_dir)
+                .expect("read detect session dir")
+                .filter_map(|e| e.ok())
+                .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("jpg"))
+                .count();
+            assert_eq!(
+                jpg_count, 78,
+                "Preview JPEG output must emit exact 78 passthrough frames (zero +1 CFR duplicate!)"
+            );
+            assert!(
+                scan.frames[35].residual_motion < 10.0 && scan.frames[36].residual_motion > 80.0,
+                "Frame #36 must be the exact Jibril pose jump (f35={:.2}, f36={:.2})",
+                scan.frames[35].residual_motion,
+                scan.frames[36].residual_motion
+            );
+            let _ = std::fs::remove_dir_all(&session_dir);
+        }
+        eprintln!("=== 35-CLIP ANIME 2D DETECT FRAME VERIFICATION PASSED ===");
     }
 }

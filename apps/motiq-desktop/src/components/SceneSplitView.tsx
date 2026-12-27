@@ -67,6 +67,9 @@ interface SceneSplitViewProps {
 }
 
 type SceneSensitivity = "strict" | "balanced" | "sensitive";
+type SceneContentProfile = "standard_3d" | "anime_2d";
+
+const CONTENT_PROFILE_STORAGE_KEY = "motiq.sceneSplit.contentProfile";
 
 interface SceneProfile {
   cutThreshold: number;
@@ -129,14 +132,15 @@ function extractName(path: string): string {
 }
 
 /**
- * Mirrors `motiq_vision::scene_split::segment_scenes` 1:1 (including absolute `frameIndex`
- * mapping for partial time-range scans, intra-shot active-only baseline, multi-frame anime
- * impact strobe bridging, and linear opacity cross-dissolve midpoint detection) so rules
- * re-split in <2ms without re-decoding.
+ * Mirrors `motiq_vision::scene_split::segment_scenes` 1:1 for BOTH isolated profiles:
+ * - `standard_3d`: Frozen 3D / CGI & live-action segmentation rules (zero changes).
+ * - `anime_2d`: Dedicated 2D / Anime cel-animation rules (on-2s/on-3s cel pose-loop immunity,
+ *   glow/aura flare immunity, exact fade-to-white cut landing, and stylized/OP hard-cut rescue).
  */
 function segmentScenesFromMetrics(
   metrics: SceneFrameMetric[],
   profile: SceneProfile,
+  contentProfile: SceneContentProfile,
   minSceneFrames: number,
   ignoreFlashes: boolean,
   detectDissolves: boolean,
@@ -150,6 +154,67 @@ function segmentScenesFromMetrics(
     return [{ index: 1, startFrame: fi, endFrame: fi, confidence: 0 }];
   }
 
+  const cutStarts: Array<{ pos: number; conf: number }> =
+    contentProfile === "anime_2d"
+      ? computeAnime2DCutStarts(metrics, profile, minSceneFrames, ignoreFlashes, detectDissolves)
+      : computeStandard3DCutStarts(metrics, profile, minSceneFrames, ignoreFlashes, detectDissolves);
+
+  // Apply user-requested manual scene merges (dropping cuts) and manual splits (inserting cuts)
+  let effectiveCuts =
+    mergedCuts && mergedCuts.size > 0
+      ? cutStarts.filter(
+          (entry, idx) => idx === 0 || !mergedCuts.has(metrics[entry.pos].frameIndex)
+        )
+      : [...cutStarts];
+
+  if (manualSplits && manualSplits.size > 0) {
+    const existingPos = new Set(effectiveCuts.map((e) => e.pos));
+    for (const targetFrame of manualSplits) {
+      // Binary search for `targetFrame` inside sorted `metrics[].frameIndex`
+      let lo = 0;
+      let hi = n - 1;
+      let found = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const mf = metrics[mid].frameIndex;
+        if (mf === targetFrame) {
+          found = mid;
+          break;
+        }
+        if (mf < targetFrame) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      if (found > 0 && found < n && !existingPos.has(found)) {
+        effectiveCuts.push({ pos: found, conf: 100 });
+        existingPos.add(found);
+      }
+    }
+    effectiveCuts.sort((a, b) => a.pos - b.pos);
+  }
+
+  return effectiveCuts.map((entry, idx) => {
+    const startPos = entry.pos;
+    const endPos =
+      idx + 1 < effectiveCuts.length ? effectiveCuts[idx + 1].pos - 1 : n - 1;
+    const startFrame = metrics[startPos].frameIndex;
+    const endFrame = metrics[Math.max(startPos, endPos)].frameIndex;
+    return {
+      index: idx + 1,
+      startFrame,
+      endFrame: Math.max(startFrame, endFrame),
+      confidence: entry.conf,
+    };
+  });
+}
+
+function computeStandard3DCutStarts(
+  metrics: SceneFrameMetric[],
+  profile: SceneProfile,
+  minSceneFrames: number,
+  ignoreFlashes: boolean,
+  detectDissolves: boolean
+): Array<{ pos: number; conf: number }> {
+  const n = metrics.length;
   const cutStarts: Array<{ pos: number; conf: number }> = [{ pos: 0, conf: 0 }];
   const allBuf: number[] = [];
   const activeBuf: number[] = [];
@@ -378,52 +443,439 @@ function segmentScenesFromMetrics(
     i += 1;
   }
 
-  // Apply user-requested manual scene merges (dropping cuts) and manual splits (inserting cuts)
-  let effectiveCuts =
-    mergedCuts && mergedCuts.size > 0
-      ? cutStarts.filter(
-          (entry, idx) => idx === 0 || !mergedCuts.has(metrics[entry.pos].frameIndex)
-        )
-      : [...cutStarts];
+  return cutStarts;
+}
 
-  if (manualSplits && manualSplits.size > 0) {
-    const existingPos = new Set(effectiveCuts.map((e) => e.pos));
-    for (const targetFrame of manualSplits) {
-      // Binary search for `targetFrame` inside sorted `metrics[].frameIndex`
-      let lo = 0;
-      let hi = n - 1;
-      let found = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const mf = metrics[mid].frameIndex;
-        if (mf === targetFrame) {
-          found = mid;
-          break;
-        }
-        if (mf < targetFrame) lo = mid + 1;
-        else hi = mid - 1;
-      }
-      if (found > 0 && found < n && !existingPos.has(found)) {
-        effectiveCuts.push({ pos: found, conf: 100 });
-        existingPos.add(found);
+/**
+ * Dedicated 2D / Anime cel-animation cut detector (exact 1:1 mirror of Rust
+ * `motiq_vision::scene_split::segment_scenes_anime_2d`, strictly isolated from 3D).
+ */
+function computeAnime2DCutStarts(
+  metrics: SceneFrameMetric[],
+  profile: SceneProfile,
+  minSceneFrames: number,
+  ignoreFlashes: boolean,
+  detectDissolves: boolean
+): Array<{ pos: number; conf: number }> {
+  const n = metrics.length;
+  const cutStarts: Array<{ pos: number; conf: number }> = [{ pos: 0, conf: 0 }];
+  const allBuf: number[] = [];
+  const activeBuf: number[] = [];
+  const strongThresh = Math.max(profile.cutThreshold * 2.25, 52.0);
+  const dissolveThresh = Math.min(34.0, Math.max(16.0, profile.cutThreshold * 0.90));
+  const minF = Math.max(1, minSceneFrames);
+  const hasAi = metrics.some((m) => (m.aiCutProb ?? -1) >= 0);
+  const aiThresh = Math.min(0.95, Math.max(0.15, profile.aiCutThreshold));
+
+  const flashOrImpactSkipNext = (idx: number, isPrimaryAi: boolean): number | null => {
+    if (!ignoreFlashes) return null;
+    // A) Forward burst check
+    const lo = Math.max(0, idx - 1);
+    for (let k = lo; k <= idx; k += 1) {
+      const mk = metrics[k];
+      const explicitMarker = mk.isFlash || mk.isImpact || mk.isBlack;
+      if (k !== idx && !explicitMarker) continue;
+      const span = mk.flashSkipSpan ?? 0;
+      if (span > 0) {
+        const ok =
+          mk.isBlack && !mk.isFlash && !mk.isImpact
+            ? mk.flashSkipCorr >= 0.64
+            : explicitMarker
+              ? mk.flashSkipCorr >= 0.56
+              : mk.cutScore >= 16.0 && span <= 2
+                ? mk.flashSkipCorr >= 0.72
+                : mk.cutScore >= 16.0
+                  ? mk.flashSkipCorr >= 0.78
+                  : false;
+        if (ok) return Math.max(idx + 1, k + span + 1);
+      } else if (mk.isFlash && mk.flashSkipCorr >= 0.70) {
+        return Math.max(idx + 1, k + 2);
       }
     }
-    effectiveCuts.sort((a, b) => a.pos - b.pos);
+
+    // B) Backward impact/flash recovery landing check
+    const backLo = Math.max(0, idx - 8);
+    for (let k = backLo; k < idx; k += 1) {
+      const mk = metrics[k];
+      const span = mk.flashSkipSpan ?? 0;
+      if (span === 0 || k + span !== idx || mk.cutScore < 28.0) continue;
+      const isOnlyBlack = mk.isBlack && !mk.isFlash && !mk.isImpact;
+      let reqCorr: number;
+      if (isOnlyBlack) {
+        if (k > 0 && metrics[k - 1].isBlack) continue;
+        reqCorr = 0.68;
+      } else if (mk.isFlash || mk.isImpact) {
+        reqCorr = 0.56;
+      } else {
+        reqCorr = isPrimaryAi ? 0.64 : 0.58;
+      }
+      if (mk.flashSkipCorr >= reqCorr) {
+        return idx + 1;
+      }
+    }
+    return null;
+  };
+
+  const isTransientBrightFlash = (idx: number): boolean => {
+    if (!ignoreFlashes || idx <= 0 || idx + 1 >= n) return false;
+    const m = metrics[idx];
+    const pm = metrics[idx - 1];
+    if (m.meanLuma >= 0.78 && m.meanLuma - pm.meanLuma >= 0.22) {
+      let decays = m.meanLuma - metrics[idx + 1].meanLuma >= 0.10;
+      if (!decays && idx + 2 < n) {
+        decays = m.meanLuma - metrics[idx + 2].meanLuma >= 0.16;
+      }
+      if (decays) return true;
+    }
+    return false;
+  };
+
+  const isAnimeFalseSplit = (idx: number, aiProb: number, lastStartPos: number): boolean => {
+    const pm = metrics[idx];
+    const dScore = pm.dissolveScore ?? 0;
+    const prevLu = idx > 0 ? metrics[idx - 1].meanLuma : pm.meanLuma;
+    const deltaLu = Math.abs(pm.meanLuma - prevLu);
+
+    const stepLo = Math.max(lastStartPos + 1, idx - 6);
+    let prevMaxCs = 0;
+    let prevMaxH = 0;
+    for (let k = stepLo; k < idx; k += 1) {
+      if (metrics[k].cutScore > prevMaxCs) prevMaxCs = metrics[k].cutScore;
+      if (metrics[k].spatialHistDiff > prevMaxH) prevMaxH = metrics[k].spatialHistDiff;
+    }
+
+    // 1a) Exposure / glow / aura / fire-VFX flare inside ONE cel drawing
+    if (aiProb < 0.82 && pm.lumaCorr >= 0.54 && pm.gradCorr >= 0.60 && dScore < 8.0) {
+      const ongoingVfx =
+        prevMaxCs >= 28.0 &&
+        pm.cutScore <= prevMaxCs * 1.15 &&
+        pm.spatialHistDiff <= prevMaxH * 1.15;
+      if (deltaLu >= 0.16 || ongoingVfx) {
+        return true;
+      }
+    }
+    // 1b) Semi-transparent grey fog / veil / lighting darken over IDENTICAL cel drawing
+    if (pm.gradCorr >= 0.72 && pm.lumaCorr >= 0.45 && pm.chromaDiff < 12.0 && dScore < 8.0) {
+      return true;
+    }
+    // 2) Smooth non-dissolve VFX, fog pan, or premature mid-fade-to-white
+    if (pm.cutScore < 16.0 && pm.lumaCorr >= 0.82 && pm.gradCorr >= 0.55 && dScore < 9.5) {
+      return true;
+    }
+    // 3) 2D cel pose loop / head-snap / tentacle sweep over same painted background
+    if (
+      aiProb < 0.72 &&
+      pm.cutScore >= 16.0 &&
+      dScore < 8.0 &&
+      !pm.isFlash &&
+      !pm.isBlack &&
+      !pm.isImpact &&
+      pm.chromaDiff < 9.5 &&
+      (pm.spatialHistDiff < 32.0 || pm.lumaCorr < 0.05)
+    ) {
+      return true;
+    }
+    // 4) Continuation inside an already bright whiteout flash
+    if (
+      aiProb < 0.65 &&
+      idx > 0 &&
+      pm.isFlash &&
+      metrics[idx - 1].isFlash &&
+      pm.chromaDiff < 20.0
+    ) {
+      return true;
+    }
+    // 5) Stepped 2D on-2s/on-3s zoom-in continuation inside the same shot
+    if (
+      aiProb < 0.65 &&
+      pm.spatialHistDiff < 32.0 &&
+      dScore < 8.0 &&
+      !pm.isFlash &&
+      !pm.isBlack &&
+      !pm.isImpact &&
+      prevMaxCs >= 28.0 &&
+      pm.cutScore < prevMaxCs * 1.35 &&
+      pm.spatialHistDiff <= prevMaxH
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  let i = 1;
+  while (i < n) {
+    const m = metrics[i];
+    const lastStartPos = cutStarts[cutStarts.length - 1].pos;
+
+    allBuf.length = 0;
+    activeBuf.length = 0;
+    const lo = Math.max(lastStartPos + 1, i - 18);
+    for (let j = lo; j < i; j += 1) {
+      const mj = metrics[j];
+      if (!mj.isFlash && !mj.isImpact) {
+        allBuf.push(mj.cutScore);
+        if (mj.cutScore >= 1.5) {
+          activeBuf.push(mj.cutScore);
+        }
+      }
+    }
+    const baseBuf = activeBuf.length >= 2 ? activeBuf : allBuf;
+    let localBaseline = 0;
+    if (baseBuf.length > 0) {
+      baseBuf.sort((a, b) => a - b);
+      localBaseline = baseBuf[Math.floor(baseBuf.length / 2)];
+    }
+
+    const adaptiveFloor = Math.max(
+      localBaseline * profile.adaptiveRatio + 6.0,
+      profile.cutThreshold
+    );
+    const prevM = metrics[i - 1];
+    const prevCs = prevM.cutScore;
+    const nextCs = i + 1 < n ? metrics[i + 1].cutScore : 0;
+
+    const aiCut = m.aiCutProb ?? -1;
+    const aiTrans = m.aiTransProb ?? -1;
+
+    if (hasAi && aiCut >= 0) {
+      if (aiCut >= aiThresh) {
+        let peakIdx = i;
+        let peakProb = aiCut;
+        let j = i + 1;
+        while (j < n && (metrics[j].aiCutProb ?? -1) >= aiThresh * 0.55) {
+          const pj = metrics[j].aiCutProb ?? 0;
+          if (pj > peakProb) {
+            peakProb = pj;
+            peakIdx = j;
+          }
+          j += 1;
+        }
+
+        const pm = metrics[peakIdx];
+        const isPureGradual =
+          pm.cutScore < 12.0 &&
+          ((pm.dissolveScore ?? 0) >= 9.5 || (pm.aiTransProb ?? 0) >= 0.65);
+        if (isPureGradual && !detectDissolves) {
+          i = j;
+          continue;
+        }
+
+        if (isAnimeFalseSplit(peakIdx, peakProb, lastStartPos)) {
+          i = j;
+          continue;
+        }
+
+        const skipTo = flashOrImpactSkipNext(peakIdx, true);
+        if (skipTo !== null) {
+          i = Math.max(skipTo, j);
+          continue;
+        }
+
+        if (peakIdx - lastStartPos >= minF && n - peakIdx >= minF) {
+          cutStarts.push({ pos: peakIdx, conf: peakProb * 100.0 });
+        }
+        i = j;
+        continue;
+      }
+
+      let nearFutureAi = false;
+      const futHi = Math.min(n, i + 4);
+      for (let k = i + 1; k < futHi; k += 1) {
+        const kAi = metrics[k].aiCutProb ?? -1;
+        if (kAi >= aiThresh && !isAnimeFalseSplit(k, kAi, lastStartPos)) {
+          nearFutureAi = true;
+          break;
+        }
+      }
+
+      const sharpEdge =
+        prevCs < 28.0 ||
+        nextCs < 24.0 ||
+        prevM.isBlack ||
+        prevM.isFlash ||
+        m.cutScore >= 62.0;
+
+      const animeHybridRescue =
+        !nearFutureAi &&
+        !isTransientBrightFlash(i) &&
+        aiCut >= aiThresh * 0.36 &&
+        m.cutScore >= Math.max(profile.cutThreshold * 1.85, 44.0) &&
+        m.spatialHistDiff >= 35.0 &&
+        m.chromaDiff >= 18.0 &&
+        m.lumaCorr < 0.56 &&
+        m.gradCorr < 0.30 &&
+        sharpEdge &&
+        !isAnimeFalseSplit(i, aiCut, lastStartPos);
+
+      const transPeak = Math.max(aiTrans, prevM.aiTransProb ?? -1);
+      const sakugaVeto =
+        !prevM.isBlack &&
+        !prevM.isFlash &&
+        aiCut < 0.09 &&
+        localBaseline >= 22.0 &&
+        m.cutScore < localBaseline * 1.65 &&
+        (prevCs >= 12.0 || nextCs >= 12.0);
+      const animeExtremeVision =
+        !nearFutureAi &&
+        !sakugaVeto &&
+        !isTransientBrightFlash(i) &&
+        m.cutScore >= Math.max(profile.cutThreshold * 2.15, 52.0) &&
+        m.spatialHistDiff >= 38.0 &&
+        m.chromaDiff >= 24.0 &&
+        ((m.lumaCorr < 0.22 && m.gradCorr < 0.16) ||
+          (transPeak >= 0.45 && m.lumaCorr < 0.40 && m.gradCorr < 0.20) ||
+          (m.chromaDiff >= 50.0 && m.spatialHistDiff >= 50.0 && m.gradCorr < 0.26)) &&
+        (prevCs < 28.0 || nextCs < 22.0 || prevM.isBlack || prevM.isFlash) &&
+        !isAnimeFalseSplit(i, aiCut, lastStartPos);
+
+      const aiBorderline = aiCut >= aiThresh * 0.35 && transPeak >= 0.32;
+      const visionCalmJump =
+        !nearFutureAi &&
+        m.spatialHistDiff >= 24.0 &&
+        m.chromaDiff >= 14.0 &&
+        m.lumaCorr < 0.55 &&
+        prevCs < 20.0 &&
+        m.cutScore >= adaptiveFloor &&
+        !isAnimeFalseSplit(i, aiCut, lastStartPos);
+
+      const animeNearThreshCalm =
+        !nearFutureAi &&
+        aiCut >= aiThresh * 0.88 &&
+        transPeak >= 0.25 &&
+        prevCs < 6.0 &&
+        nextCs < 6.0 &&
+        m.cutScore >= Math.max(profile.cutThreshold * 1.25, 30.0) &&
+        m.spatialHistDiff >= 40.0 &&
+        m.chromaDiff >= 10.5 &&
+        !isAnimeFalseSplit(i, aiCut, lastStartPos);
+
+      if (
+        animeHybridRescue ||
+        animeExtremeVision ||
+        (aiBorderline && visionCalmJump) ||
+        animeNearThreshCalm
+      ) {
+        const skipTo = flashOrImpactSkipNext(i, false);
+        if (skipTo !== null) {
+          i = skipTo;
+          continue;
+        }
+        if (i - lastStartPos >= minF && n - i >= minF) {
+          cutStarts.push({ pos: i, conf: Math.max(aiCut * 100.0, m.cutScore) });
+        }
+        i += 1;
+        continue;
+      }
+
+      const dScore = m.dissolveScore ?? 0;
+      const isGradualDissolveCand =
+        m.cutScore < 14.0 &&
+        (dScore >= dissolveThresh || (aiTrans >= 0.72 && dScore >= 9.5));
+      if (detectDissolves && isGradualDissolveCand) {
+        const dVal = Math.max(aiTrans * 100.0, dScore);
+        const dLo = Math.max(0, i - 16);
+        const dHi = Math.min(n - 1, i + 16);
+        let isPeak = true;
+        let nearHardAi = false;
+        for (let j = dLo; j <= dHi; j += 1) {
+          const jAi = metrics[j].aiCutProb ?? -1;
+          if (jAi >= aiThresh && !isAnimeFalseSplit(j, jAi, lastStartPos)) {
+            nearHardAi = true;
+            break;
+          }
+          const other = Math.max(
+            (metrics[j].aiTransProb ?? 0) * 100.0,
+            metrics[j].dissolveScore ?? 0
+          );
+          if (j < i && other >= dVal) {
+            isPeak = false;
+            break;
+          }
+          if (j > i && other > dVal) {
+            isPeak = false;
+            break;
+          }
+        }
+        if (!nearHardAi && isPeak && i - lastStartPos >= minF && n - i >= minF) {
+          cutStarts.push({ pos: i, conf: dVal });
+        }
+      }
+
+      i += 1;
+      continue;
+    }
+
+    const deltaLu = Math.abs(m.meanLuma - prevM.meanLuma);
+    const minorAnimeMotion =
+      (m.spatialHistDiff < 22.0 && m.chromaDiff < 11.0) ||
+      (m.lumaCorr >= 0.54 && m.gradCorr >= 0.60 && (deltaLu >= 0.16 || m.chromaDiff < 12.0)) ||
+      (m.chromaDiff < 9.5 &&
+        m.spatialHistDiff < 32.0 &&
+        !m.isBlack &&
+        !m.isFlash &&
+        !m.isImpact);
+
+    const strongHardCut =
+      m.cutScore >= 68.0 ||
+      (m.cutScore >= strongThresh &&
+        ((m.lumaCorr < 0.40 && m.spatialHistDiff >= 38.0 && m.chromaDiff >= 18.0) ||
+          (m.chromaDiff >= 36.0 && m.spatialHistDiff >= 34.0)));
+
+    const hardTriggered =
+      !minorAnimeMotion && (m.cutScore >= adaptiveFloor || strongHardCut);
+
+    if (hardTriggered) {
+      const skipTo = flashOrImpactSkipNext(i, false);
+      if (skipTo !== null) {
+        i = skipTo;
+        continue;
+      }
+
+      let peakIdx = i;
+      let peakScore = m.cutScore;
+      if (
+        i + 1 < n &&
+        metrics[i + 1].cutScore > peakScore * 1.08 &&
+        metrics[i + 1].cutScore >= profile.cutThreshold
+      ) {
+        peakIdx = i + 1;
+        peakScore = metrics[i + 1].cutScore;
+      }
+
+      if (peakIdx - lastStartPos >= minF && n - peakIdx >= minF) {
+        cutStarts.push({ pos: peakIdx, conf: peakScore });
+        i = peakIdx + 1;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+
+    const dScore = m.dissolveScore ?? 0;
+    if (detectDissolves && dScore >= dissolveThresh) {
+      const dLo = Math.max(0, i - 16);
+      const dHi = Math.min(n - 1, i + 16);
+      let isPeak = true;
+      for (let j = dLo; j <= dHi; j += 1) {
+        const other = metrics[j].dissolveScore ?? 0;
+        if (j < i && other >= dScore) {
+          isPeak = false;
+          break;
+        }
+        if (j > i && other > dScore) {
+          isPeak = false;
+          break;
+        }
+      }
+      if (isPeak && i - lastStartPos >= minF && n - i >= minF) {
+        cutStarts.push({ pos: i, conf: dScore });
+      }
+    }
+
+    i += 1;
   }
 
-  return effectiveCuts.map((entry, idx) => {
-    const startPos = entry.pos;
-    const endPos =
-      idx + 1 < effectiveCuts.length ? effectiveCuts[idx + 1].pos - 1 : n - 1;
-    const startFrame = metrics[startPos].frameIndex;
-    const endFrame = metrics[Math.max(startPos, endPos)].frameIndex;
-    return {
-      index: idx + 1,
-      startFrame,
-      endFrame: Math.max(startFrame, endFrame),
-      confidence: entry.conf,
-    };
-  });
+  return cutStarts;
 }
 
 function findNearestReadyInRange(
@@ -472,6 +924,14 @@ export function SceneSplitView({
   const [rangeStartText, setRangeStartText] = useState<string>("");
   const [rangeEndText, setRangeEndText] = useState<string>("");
   const [sensitivity, setSensitivity] = useState<SceneSensitivity>("balanced");
+  const [contentProfile, setContentProfile] = useState<SceneContentProfile>(() => {
+    try {
+      const saved = window.localStorage.getItem(CONTENT_PROFILE_STORAGE_KEY);
+      return saved === "anime_2d" ? "anime_2d" : "standard_3d";
+    } catch {
+      return "standard_3d";
+    }
+  });
   const [minDurationSec, setMinDurationSec] = useState<number>(0.25);
   const [ignoreFlashes, setIgnoreFlashes] = useState<boolean>(true);
   const [detectDissolves, setDetectDissolves] = useState<boolean>(true);
@@ -666,6 +1126,7 @@ export function SceneSplitView({
         const finalScenes = segmentScenesFromMetrics(
           res.metrics,
           SCENE_PROFILES[sensitivity],
+          contentProfile,
           minF,
           ignoreFlashes,
           detectDissolves
@@ -702,6 +1163,7 @@ export function SceneSplitView({
       rangeEndText,
       rangeStartText,
       scanMode,
+      contentProfile,
       sensitivity,
       showToast,
     ]
@@ -744,6 +1206,7 @@ export function SceneSplitView({
     const raw = segmentScenesFromMetrics(
       scanResult.metrics,
       SCENE_PROFILES[sensitivity],
+      contentProfile,
       minFrames,
       ignoreFlashes,
       detectDissolves,
@@ -802,6 +1265,7 @@ export function SceneSplitView({
     metricByFrame,
     minDurationSec,
     scanResult,
+    contentProfile,
     sensitivity,
     sortedReadyFrames,
   ]);
@@ -1388,6 +1852,7 @@ export function SceneSplitView({
       const allExact = segmentScenesFromMetrics(
         spliced,
         SCENE_PROFILES[sensitivity],
+        contentProfile,
         minFrames,
         ignoreFlashes,
         detectDissolves,
@@ -1424,7 +1889,7 @@ export function SceneSplitView({
       }
       return picked.length > 0 ? picked : targets;
     },
-    [detectDissolves, ignoreFlashes, manualSplits, mergedCuts, minDurationSec, scanResult, sensitivity, spliceScoutGops]
+    [contentProfile, detectDissolves, ignoreFlashes, manualSplits, mergedCuts, minDurationSec, scanResult, sensitivity, spliceScoutGops]
   );
 
   const handleSendSelectedToDetect = async () => {
@@ -1445,6 +1910,7 @@ export function SceneSplitView({
         startSec,
         endSec,
         exactFrames: s.frameCount,
+        contentProfile,
         exportDefaults: {
           codec,
           crf,
@@ -2541,6 +3007,57 @@ export function SceneSplitView({
               <span className="font-mono-tabular text-[10px]" style={{ color: "var(--text-muted)" }}>
                 Instant re-split
               </span>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <div
+                role="group"
+                aria-label="Content type profile"
+                className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {(
+                  [
+                    { id: "standard_3d", label: "3D / CGI" },
+                    { id: "anime_2d", label: "2D / Anime" },
+                  ] as Array<{ id: SceneContentProfile; label: string }>
+                ).map((opt) => {
+                  const active = contentProfile === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setBoundOverrides({});
+                        setMergedCuts(new Set());
+                        setManualSplits(new Set());
+                        setContentProfile(opt.id);
+                        try {
+                          window.localStorage.setItem(CONTENT_PROFILE_STORAGE_KEY, opt.id);
+                        } catch {
+                          // ignore storage errors
+                        }
+                      }}
+                      className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--bg-active)" : "transparent",
+                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                {contentProfile === "anime_2d"
+                  ? "Isolated 2D cel rules: ignores pose loops & glow flares, sharpens OP/fade cuts."
+                  : "Frozen 3D / CGI rules for games, trailers, and live-action footage."}
+              </p>
             </div>
 
             <div

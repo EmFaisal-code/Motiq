@@ -42,6 +42,7 @@ import {
 import type {
   ActivityLogEntry,
   AudioMode,
+  ContentProfile,
   DetectClipHandoff,
   DetectExportProgress,
   DetectExportResult,
@@ -61,6 +62,82 @@ interface DetectFrameViewProps {
 
 type SensitivityPreset = "strict" | "balanced" | "sensitive";
 type FrameListFilter = "flagged" | "light_only" | "camera_only" | "scene_cut" | "manual";
+
+const DETECT_PROFILE_STORAGE_KEY = "motiq.detectFrame.contentProfile";
+
+function loadInitialDetectProfile(): ContentProfile {
+  try {
+    const saved = window.localStorage.getItem(DETECT_PROFILE_STORAGE_KEY);
+    if (saved === "anime_2d" || saved === "standard_3d") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "standard_3d";
+}
+
+interface Anime2DProfile {
+  minBlocks: number;
+  minPxPct: number;
+  microMaxBlocks: number;
+  microMaxMad: number;
+  microMinGc: number;
+  camShiftPx: number;
+  lightMadPct: number;
+  lightBlockDelta: number;
+  lightMaxPx: number;
+  cloudMaxPx: number;
+  valleyPxRatio: number;
+  valleyEcRatio: number;
+  valleyMaxPx: number;
+}
+
+const ANIME_2D_PROFILES: Record<SensitivityPreset, Anime2DProfile> = {
+  strict: {
+    minBlocks: 3,
+    minPxPct: 0.35,
+    microMaxBlocks: 3,
+    microMaxMad: 0.16,
+    microMinGc: 0.985,
+    camShiftPx: 0.24,
+    lightMadPct: 0.85,
+    lightBlockDelta: 10.0,
+    lightMaxPx: 0.95,
+    cloudMaxPx: 0.55,
+    valleyPxRatio: 0.16,
+    valleyEcRatio: 0.15,
+    valleyMaxPx: 4.5,
+  },
+  balanced: {
+    minBlocks: 4,
+    minPxPct: 0.45,
+    microMaxBlocks: 4,
+    microMaxMad: 0.25,
+    microMinGc: 0.980,
+    camShiftPx: 0.24,
+    lightMadPct: 0.70,
+    lightBlockDelta: 10.0,
+    lightMaxPx: 1.35,
+    cloudMaxPx: 0.85,
+    valleyPxRatio: 0.22,
+    valleyEcRatio: 0.20,
+    valleyMaxPx: 7.0,
+  },
+  sensitive: {
+    minBlocks: 6,
+    minPxPct: 0.75,
+    microMaxBlocks: 6,
+    microMaxMad: 0.35,
+    microMinGc: 0.970,
+    camShiftPx: 0.24,
+    lightMadPct: 0.60,
+    lightBlockDelta: 8.0,
+    lightMaxPx: 1.80,
+    cloudMaxPx: 1.20,
+    valleyPxRatio: 0.28,
+    valleyEcRatio: 0.26,
+    valleyMaxPx: 8.5,
+  },
+};
 
 interface ThresholdProfile {
   motionResidual: number;
@@ -208,85 +285,384 @@ function classifyFromTelemetry(
   return "deadframe";
 }
 
+/**
+ * Exact 1:1 mirror of Rust `motiq_vision::deadframe::classify_sequence_anime_2d`.
+ * Strictly isolated from `Standard3D` so 3D game footage rules are never altered.
+ */
+function classifySequenceAnime2D(
+  frames: DetectFrameEntry[],
+  sensitivity: SensitivityPreset,
+  ignoreMicro: boolean,
+  ignoreSubtitles: boolean
+): FrameMotionClass[] {
+  const n = frames.length;
+  if (n === 0) return [];
+  const p = ANIME_2D_PROFILES[sensitivity];
+  const classes: FrameMotionClass[] = new Array<FrameMotionClass>(n).fill("active");
+  const recentCuts: number[] = [];
+
+  for (let i = 1; i < n; i += 1) {
+    const f = frames[i];
+    const avgCut =
+      recentCuts.length === 0
+        ? f.cutScore
+        : recentCuts.reduce((acc, v) => acc + v, 0) / recentCuts.length;
+
+    const structPreserved = f.globalZncc >= 0.65 || f.gradCorr >= 0.52;
+    const isCut =
+      !structPreserved &&
+      !f.isFlatFrame &&
+      (f.cutScore >= 30.0 ||
+        (f.cutScore >= 18.0 && f.cutScore >= avgCut * 2.5 + 10.0 && f.globalZncc < 0.38));
+    if (isCut) {
+      classes[i] = "scene_cut";
+      recentCuts.length = 0;
+      continue;
+    }
+
+    if (recentCuts.length >= 10) recentCuts.shift();
+    recentCuts.push(f.cutScore);
+
+    if (f.isFlatFrame) {
+      classes[i] = f.lumaMadPct >= p.lightMadPct ? "light_only" : "deadframe";
+      continue;
+    }
+
+    const b1 = f.activeBlocksSoft ?? 0;
+    const b3 = f.activeBlocksStrong ?? 0;
+    const cl1 = f.largestClusterBlocks ?? 0;
+    const sw = f.clusterSpanW ?? 0;
+    const sh = f.clusterSpanH ?? 0;
+    const px = f.motionPixelPct ?? 0;
+    const mad = f.lumaMadPct;
+    const bld = f.maxBlockLumaDeltaPct;
+    const zn = f.globalZncc;
+    const mz = f.minBlockZncc;
+    const gc = f.gradCorr;
+    const cam = f.cameraShiftPx;
+    const res = f.residualMotion;
+    const sub = f.subtitleBandRatio ?? 0;
+
+    if (b1 === 0 || (px < 0.08 && b3 <= 1 && cam < p.camShiftPx && mad < p.lightMadPct)) {
+      classes[i] =
+        cam >= p.camShiftPx
+          ? "camera_only"
+          : mad >= p.lightMadPct
+            ? "light_only"
+            : "deadframe";
+      continue;
+    }
+
+    if (cam >= p.camShiftPx) {
+      const rigidPanFrozenBody =
+        (mz >= 0.92 && px < 0.45) ||
+        (mz >= 0.84 && res < 4.0 && px < 0.65) ||
+        (f.cameraInlierRatio >= 0.65 && mz >= 0.88 && px < 0.45);
+      if (rigidPanFrozenBody) {
+        classes[i] = "camera_only";
+        continue;
+      }
+    }
+
+    if (ignoreMicro) {
+      const isLipOrMicro =
+        b1 <= p.microMaxBlocks &&
+        cl1 <= p.microMaxBlocks &&
+        sw <= 3 &&
+        sh <= 2 &&
+        mad < p.microMaxMad &&
+        gc >= p.microMinGc &&
+        zn >= 0.994 &&
+        cam < p.camShiftPx;
+      if (isLipOrMicro) {
+        classes[i] = "deadframe";
+        continue;
+      }
+    }
+
+    const lightJumped =
+      mad >= p.lightMadPct ||
+      (bld >= p.lightBlockDelta && mad >= 0.45 && gc >= 0.96 && mz >= 0.80);
+    if (lightJumped) {
+      const glowOrShimmer =
+        (zn >= 0.975 && gc >= 0.91 && px < p.lightMaxPx) ||
+        (gc >= 0.95 && mz >= 0.72 && px < p.lightMaxPx * 1.15);
+      if (glowOrShimmer) {
+        classes[i] = "light_only";
+        continue;
+      }
+    }
+
+    if (mz >= 0.96 && px < 0.15 && mad < 0.60) {
+      classes[i] = mad >= 0.18 ? "light_only" : "deadframe";
+      continue;
+    }
+
+    if (
+      ignoreSubtitles &&
+      sub >= 0.88 &&
+      b1 <= 14 &&
+      px < 1.5 &&
+      gc >= 0.94 &&
+      cam < p.camShiftPx
+    ) {
+      classes[i] = "deadframe";
+      continue;
+    }
+
+    if (ignoreMicro && b1 < p.minBlocks && px < p.minPxPct && gc >= 0.975) {
+      classes[i] = "deadframe";
+      continue;
+    }
+
+    classes[i] = "active";
+  }
+
+  // Pass 2A: Dominant-body on-2s/3s cadence check
+  const pass1 = [...classes];
+  for (let i = 1; i < n; i += 1) {
+    if (pass1[i] !== "active") continue;
+    const f = frames[i];
+    const lo = Math.max(1, i - 3);
+    const hi = Math.min(n, i + 4);
+    let nearBigBody = false;
+    let neighborMaxPx = 0;
+    for (let j = lo; j < hi; j += 1) {
+      if (j === i) continue;
+      const jPx = frames[j].motionPixelPct ?? 0;
+      if (jPx > neighborMaxPx) neighborMaxPx = jPx;
+      if (
+        (pass1[j] === "active" || pass1[j] === "scene_cut") &&
+        (frames[j].activeBlocksSoft ?? 0) >= 24 &&
+        jPx >= 3.0
+      ) {
+        nearBigBody = true;
+      }
+    }
+    if (nearBigBody) {
+      const fPx = f.motionPixelPct ?? 0;
+      const fB1 = f.activeBlocksSoft ?? 0;
+      if (
+        ignoreMicro &&
+        f.gradCorr >= 0.988 &&
+        f.globalZncc >= 0.996 &&
+        fPx < p.cloudMaxPx &&
+        f.lumaMadPct < 0.22 &&
+        fB1 <= 12
+      ) {
+        classes[i] = "deadframe";
+      } else if (
+        f.lumaMadPct >= p.lightMadPct &&
+        f.globalZncc >= 0.95 &&
+        ((f.gradCorr >= 0.90 && fPx < 1.0) || fPx < 0.25) &&
+        fPx < 0.15 * neighborMaxPx
+      ) {
+        classes[i] = "light_only";
+      }
+    }
+  }
+
+  // Pass 2B: Anime On-2s / On-3s / On-4s Composite-Layer Valley Filter
+  // Catches frozen-character frames sitting between major body-cel peaks while an on-1s
+  // composited halo, cloud drift, background zoom, or glow runs continuously underneath.
+  const isMajorCelPeak = (j: number): boolean => {
+    if (j <= 0 || j >= n) return false;
+    if (pass1[j] !== "active" && pass1[j] !== "scene_cut") return false;
+    const fj = frames[j];
+    return (
+      (fj.motionPixelPct ?? 0) >= 10.0 &&
+      (fj.activeBlocksSoft ?? 0) >= 40 &&
+      1.0 - fj.gradCorr >= 0.22
+    );
+  };
+
+  for (let i = 1; i < n; i += 1) {
+    if (classes[i] !== "active") continue;
+    const f = frames[i];
+    if (f.globalZncc < 0.975) continue;
+    const ecI = 1.0 - f.gradCorr;
+    const pxI = f.motionPixelPct ?? 0;
+    const b1I = f.activeBlocksSoft ?? 0;
+
+    let prevPeak = -1;
+    for (let j = i - 1; j >= Math.max(1, i - 3); j -= 1) {
+      if (isMajorCelPeak(j)) {
+        prevPeak = j;
+        break;
+      }
+    }
+    let nextPeak = -1;
+    for (let j = i + 1; j < Math.min(n, i + 4); j += 1) {
+      if (isMajorCelPeak(j)) {
+        nextPeak = j;
+        break;
+      }
+    }
+
+    const bracketed = prevPeak >= 0 && nextPeak >= 0;
+    let leadingEdge = false;
+    if (!bracketed && i <= 2 && nextPeak >= 0) {
+      for (let k = nextPeak + 1; k < Math.min(n, nextPeak + 5); k += 1) {
+        if (isMajorCelPeak(k)) {
+          leadingEdge = true;
+          break;
+        }
+      }
+    }
+    let trailingEdge = false;
+    if (!bracketed && i + 2 >= n && prevPeak >= 0) {
+      for (let k = Math.max(1, prevPeak - 4); k < prevPeak; k += 1) {
+        if (isMajorCelPeak(k)) {
+          trailingEdge = true;
+          break;
+        }
+      }
+    }
+
+    if (!bracketed && !leadingEdge && !trailingEdge) continue;
+
+    let refPx = 0;
+    let refEc = 0;
+    let refB1 = 0;
+    if (bracketed) {
+      const fp = frames[prevPeak];
+      const fn = frames[nextPeak];
+      refPx = Math.min(fp.motionPixelPct ?? 0, fn.motionPixelPct ?? 0);
+      refEc = Math.min(1.0 - fp.gradCorr, 1.0 - fn.gradCorr);
+      refB1 = Math.min(fp.activeBlocksSoft ?? 0, fn.activeBlocksSoft ?? 0);
+    } else if (leadingEdge) {
+      const fr = frames[nextPeak];
+      refPx = fr.motionPixelPct ?? 0;
+      refEc = 1.0 - fr.gradCorr;
+      refB1 = fr.activeBlocksSoft ?? 0;
+    } else {
+      const fr = frames[prevPeak];
+      refPx = fr.motionPixelPct ?? 0;
+      refEc = 1.0 - fr.gradCorr;
+      refB1 = fr.activeBlocksSoft ?? 0;
+    }
+
+    const staticOrHaloValley =
+      pxI <= refPx * p.valleyPxRatio &&
+      ecI <= refEc * p.valleyEcRatio &&
+      pxI <= p.valleyMaxPx &&
+      f.gradCorr >= 0.955 &&
+      b1I <= refB1 * 0.40;
+    const camZoomValley =
+      f.cameraShiftPx >= p.camShiftPx &&
+      pxI <= p.valleyMaxPx &&
+      ((pxI <= refPx * p.valleyPxRatio &&
+        ecI <= refEc * p.valleyEcRatio &&
+        f.gradCorr >= 0.70) ||
+        (f.cameraShiftPx >= 1.0 && f.minBlockZncc >= 0.82 && pxI <= refPx * 0.10));
+    const glowValley =
+      f.lumaMadPct >= p.lightMadPct &&
+      pxI <= 1.25 &&
+      pxI <= refPx * 0.10 &&
+      ecI <= refEc * p.valleyEcRatio;
+
+    if (staticOrHaloValley || camZoomValley || glowValley) {
+      if (f.cameraShiftPx >= p.camShiftPx && f.gradCorr < 0.97) {
+        classes[i] = "camera_only";
+      } else if (f.lumaMadPct >= p.lightMadPct && f.cameraShiftPx < p.camShiftPx) {
+        classes[i] = "light_only";
+      } else {
+        classes[i] = "deadframe";
+      }
+    }
+  }
+
+  return classes;
+}
+
 function evaluateScanFrames(
   scanResult: DetectScanResult | null,
+  contentProfile: ContentProfile,
   sensitivity: SensitivityPreset,
   flagLightOnly: boolean,
   flagCameraOnly: boolean,
+  ignoreMicro2D: boolean,
+  ignoreSubtitles2D: boolean,
   manualOverrides: Record<number, boolean>
 ): EvaluatedFrame[] {
   if (!scanResult) return [];
-  const profile = THRESHOLD_PROFILES[sensitivity];
-  const recent: number[] = [];
-
-  const firstPass: FrameMotionClass[] = scanResult.frames.map((f) => {
-    const avg =
-      recent.length === 0
-        ? f.cutScore
-        : recent.reduce((acc, v) => acc + v, 0) / recent.length;
-    const autoClass = classifyFromTelemetry(f, avg, profile);
-    if (autoClass === "scene_cut") {
-      recent.length = 0;
-    } else {
-      if (recent.length >= 10) recent.shift();
-      recent.push(f.cutScore);
-    }
-    return autoClass;
-  });
-
-  // Bidirectional pass: inspect prev <-> curr <-> next to protect smooth gentle motion
-  // while catching sharp zero-dip true deadframes.
-  const refined = [...firstPass];
   const frames = scanResult.frames;
-  for (let i = 1; i + 1 < frames.length; i += 1) {
-    const f = frames[i];
-    const p = frames[i - 1];
-    const n = frames[i + 1];
-    const cls = firstPass[i];
 
-    if (cls === "deadframe") {
-      const prevCamAligned =
-        f.cameraShiftPx >= 0.05 &&
-        p.cameraShiftPx >= 0.05 &&
-        f.cameraDx * p.cameraDx + f.cameraDy * p.cameraDy > 0.0015;
-      const nextCamAligned =
-        f.cameraShiftPx >= 0.05 &&
-        n.cameraShiftPx >= 0.05 &&
-        f.cameraDx * n.cameraDx + f.cameraDy * n.cameraDy > 0.0015;
+  let refined: FrameMotionClass[];
+  if (contentProfile === "anime_2d") {
+    refined = classifySequenceAnime2D(frames, sensitivity, ignoreMicro2D, ignoreSubtitles2D);
+  } else {
+    const profile = THRESHOLD_PROFILES[sensitivity];
+    const recent: number[] = [];
 
-      if (prevCamAligned || nextCamAligned) {
-        refined[i] =
-          f.residualMotion >= profile.motionResidual * 0.55 ||
-          f.peakBlockResidual >= profile.peakMicroMotion * 0.55
-            ? "active"
-            : "camera_only";
-        continue;
+    const firstPass: FrameMotionClass[] = frames.map((f) => {
+      const avg =
+        recent.length === 0
+          ? f.cutScore
+          : recent.reduce((acc, v) => acc + v, 0) / recent.length;
+      const autoClass = classifyFromTelemetry(f, avg, profile);
+      if (autoClass === "scene_cut") {
+        recent.length = 0;
+      } else {
+        if (recent.length >= 10) recent.shift();
+        recent.push(f.cutScore);
       }
+      return autoClass;
+    });
 
-      const neighborMin = Math.min(p.residualMotion, n.residualMotion);
-      const neighborMax = Math.max(p.residualMotion, n.residualMotion);
-      const gentleContinuous =
-        f.residualMotion >= Math.max(profile.motionResidual * 0.45, 0.08) &&
-        f.peakBlockResidual >= Math.max(profile.peakMicroMotion * 0.45, 0.20) &&
-        f.lumaMadPct >= 0.08 &&
-        (neighborMin >= 0.08 || (neighborMax > 0 && f.residualMotion >= neighborMax * 0.25));
-      if (gentleContinuous) {
-        refined[i] = "active";
-        continue;
-      }
-    } else if (cls === "active") {
-      const neighborStrong =
-        p.residualMotion >= 1.5 &&
-        n.residualMotion >= 1.5 &&
-        p.lumaMadPct >= 0.4 &&
-        n.lumaMadPct >= 0.4;
-      const sharpDip =
-        f.residualMotion <= profile.motionResidual * 1.4 &&
-        f.residualMotion < Math.min(p.residualMotion, n.residualMotion) * 0.08 &&
-        f.cameraShiftPx < 0.03 &&
-        f.lumaMadPct < 0.06;
-      if (neighborStrong && sharpDip) {
-        refined[i] = "deadframe";
+    // Bidirectional pass: inspect prev <-> curr <-> next to protect smooth gentle motion
+    // while catching sharp zero-dip true deadframes.
+    refined = [...firstPass];
+    for (let i = 1; i + 1 < frames.length; i += 1) {
+      const f = frames[i];
+      const p = frames[i - 1];
+      const n = frames[i + 1];
+      const cls = firstPass[i];
+
+      if (cls === "deadframe") {
+        const prevCamAligned =
+          f.cameraShiftPx >= 0.05 &&
+          p.cameraShiftPx >= 0.05 &&
+          f.cameraDx * p.cameraDx + f.cameraDy * p.cameraDy > 0.0015;
+        const nextCamAligned =
+          f.cameraShiftPx >= 0.05 &&
+          n.cameraShiftPx >= 0.05 &&
+          f.cameraDx * n.cameraDx + f.cameraDy * n.cameraDy > 0.0015;
+
+        if (prevCamAligned || nextCamAligned) {
+          refined[i] =
+            f.residualMotion >= profile.motionResidual * 0.55 ||
+            f.peakBlockResidual >= profile.peakMicroMotion * 0.55
+              ? "active"
+              : "camera_only";
+          continue;
+        }
+
+        const neighborMin = Math.min(p.residualMotion, n.residualMotion);
+        const neighborMax = Math.max(p.residualMotion, n.residualMotion);
+        const gentleContinuous =
+          f.residualMotion >= Math.max(profile.motionResidual * 0.45, 0.08) &&
+          f.peakBlockResidual >= Math.max(profile.peakMicroMotion * 0.45, 0.20) &&
+          f.lumaMadPct >= 0.08 &&
+          (neighborMin >= 0.08 || (neighborMax > 0 && f.residualMotion >= neighborMax * 0.25));
+        if (gentleContinuous) {
+          refined[i] = "active";
+          continue;
+        }
+      } else if (cls === "active") {
+        const neighborStrong =
+          p.residualMotion >= 1.5 &&
+          n.residualMotion >= 1.5 &&
+          p.lumaMadPct >= 0.4 &&
+          n.lumaMadPct >= 0.4;
+        const sharpDip =
+          f.residualMotion <= profile.motionResidual * 1.4 &&
+          f.residualMotion < Math.min(p.residualMotion, n.residualMotion) * 0.08 &&
+          f.cameraShiftPx < 0.03 &&
+          f.lumaMadPct < 0.06;
+        if (neighborStrong && sharpDip) {
+          refined[i] = "deadframe";
+        }
       }
     }
   }
@@ -364,10 +740,40 @@ export function DetectFrameView({
   const [isDragOver, setIsDragOver] = useState(false);
 
   // Instant 0ms detection tuning (applies live across every scanned video in the batch!)
+  const [contentProfile, setContentProfile] = useState<ContentProfile>(loadInitialDetectProfile);
   const [sensitivity, setSensitivity] = useState<SensitivityPreset>("balanced");
-  const [flagLightOnly, setFlagLightOnly] = useState(false);
-  const [flagCameraOnly, setFlagCameraOnly] = useState(false);
+  // Per-profile flags: 3D keeps Camera-Only & Light-Only ON by default; 2D / Anime flags both
+  // as Deadframe by default so on-2s/on-3s character poses are isolated cleanly.
+  const [flagLightOnlyByProfile, setFlagLightOnlyByProfile] = useState<
+    Record<ContentProfile, boolean>
+  >({ standard_3d: false, anime_2d: true });
+  const [flagCameraOnlyByProfile, setFlagCameraOnlyByProfile] = useState<
+    Record<ContentProfile, boolean>
+  >({ standard_3d: false, anime_2d: true });
+  const [ignoreMicro2D, setIgnoreMicro2D] = useState(true);
+  const [ignoreSubtitles2D, setIgnoreSubtitles2D] = useState(true);
   const [listFilter, setListFilter] = useState<FrameListFilter>("flagged");
+
+  const flagLightOnly = flagLightOnlyByProfile[contentProfile];
+  const flagCameraOnly = flagCameraOnlyByProfile[contentProfile];
+  const setFlagLightOnly = useCallback(
+    (flag: boolean) =>
+      setFlagLightOnlyByProfile((prev) => ({ ...prev, [contentProfile]: flag })),
+    [contentProfile]
+  );
+  const setFlagCameraOnly = useCallback(
+    (flag: boolean) =>
+      setFlagCameraOnlyByProfile((prev) => ({ ...prev, [contentProfile]: flag })),
+    [contentProfile]
+  );
+  const selectContentProfile = useCallback((next: ContentProfile) => {
+    setContentProfile(next);
+    try {
+      window.localStorage.setItem(DETECT_PROFILE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // Export state
   const [repairMode, setRepairMode] = useState<"interpolate" | "drop">("interpolate");
@@ -395,12 +801,18 @@ export function DetectFrameView({
   batchItemsRef.current = batchItems;
   const activeClipIdRef = useRef(activeClipId);
   activeClipIdRef.current = activeClipId;
+  const contentProfileRef = useRef(contentProfile);
+  contentProfileRef.current = contentProfile;
   const sensitivityRef = useRef(sensitivity);
   sensitivityRef.current = sensitivity;
   const flagLightOnlyRef = useRef(flagLightOnly);
   flagLightOnlyRef.current = flagLightOnly;
   const flagCameraOnlyRef = useRef(flagCameraOnly);
   flagCameraOnlyRef.current = flagCameraOnly;
+  const ignoreMicro2DRef = useRef(ignoreMicro2D);
+  ignoreMicro2DRef.current = ignoreMicro2D;
+  const ignoreSubtitles2DRef = useRef(ignoreSubtitles2D);
+  ignoreSubtitles2DRef.current = ignoreSubtitles2D;
 
   const activeItem = useMemo(
     () => batchItems.find((item) => item.id === activeClipId) ?? batchItems[0] ?? null,
@@ -495,9 +907,12 @@ export function DetectFrameView({
         });
         const evals = evaluateScanFrames(
           res,
+          contentProfileRef.current,
           sensitivityRef.current,
           flagLightOnlyRef.current,
           flagCameraOnlyRef.current,
+          ignoreMicro2DRef.current,
+          ignoreSubtitles2DRef.current,
           {}
         );
         const deadInit = evals.filter((e) => e.isMarkedDead).length;
@@ -610,6 +1025,14 @@ export function DetectFrameView({
     lastIncomingSeqRef.current = incomingClips.seq;
     if (incomingClips.clips.length === 0) return;
 
+    const incomingProfile = incomingClips.clips.find((c) => c.contentProfile)?.contentProfile;
+    if (incomingProfile && incomingProfile !== contentProfileRef.current) {
+      selectContentProfile(incomingProfile);
+      contentProfileRef.current = incomingProfile;
+      flagLightOnlyRef.current = flagLightOnlyByProfile[incomingProfile];
+      flagCameraOnlyRef.current = flagCameraOnlyByProfile[incomingProfile];
+    }
+
     const defaults = incomingClips.clips.find((c) => c.exportDefaults)?.exportDefaults;
     if (defaults) {
       if (defaults.codec) setExportCodec(defaults.codec);
@@ -638,7 +1061,15 @@ export function DetectFrameView({
     }
 
     enqueueClips(incomingClips.clips, true);
-  }, [enqueueClips, incomingClips, onLog, showToast]);
+  }, [
+    enqueueClips,
+    flagCameraOnlyByProfile,
+    flagLightOnlyByProfile,
+    incomingClips,
+    onLog,
+    selectContentProfile,
+    showToast,
+  ]);
 
   const handleOpenPicker = async () => {
     if (!isTauri) return;
@@ -660,12 +1091,24 @@ export function DetectFrameView({
     () =>
       evaluateScanFrames(
         scanResult,
+        contentProfile,
         sensitivity,
         flagLightOnly,
         flagCameraOnly,
+        ignoreMicro2D,
+        ignoreSubtitles2D,
         activeItem?.manualOverrides ?? {}
       ),
-    [activeItem?.manualOverrides, flagCameraOnly, flagLightOnly, scanResult, sensitivity]
+    [
+      activeItem?.manualOverrides,
+      contentProfile,
+      flagCameraOnly,
+      flagLightOnly,
+      ignoreMicro2D,
+      ignoreSubtitles2D,
+      scanResult,
+      sensitivity,
+    ]
   );
 
   // Per-batch-item flagged deadframe counts (updates live when rules change!)
@@ -675,15 +1118,26 @@ export function DetectFrameView({
       if (!item.scanResult) continue;
       const evals = evaluateScanFrames(
         item.scanResult,
+        contentProfile,
         sensitivity,
         flagLightOnly,
         flagCameraOnly,
+        ignoreMicro2D,
+        ignoreSubtitles2D,
         item.manualOverrides
       );
       counts[item.id] = evals.filter((e) => e.isMarkedDead).length;
     }
     return counts;
-  }, [batchItems, flagCameraOnly, flagLightOnly, sensitivity]);
+  }, [
+    batchItems,
+    contentProfile,
+    flagCameraOnly,
+    flagLightOnly,
+    ignoreMicro2D,
+    ignoreSubtitles2D,
+    sensitivity,
+  ]);
 
   const stats = useMemo(() => {
     let flagged = 0;
@@ -1059,9 +1513,12 @@ export function DetectFrameView({
           batchItemsRef.current.find((b) => b.id === latest.id) ?? latest;
         const evals = evaluateScanFrames(
           itemScan,
+          contentProfileRef.current,
           sensitivityRef.current,
           flagLightOnlyRef.current,
           flagCameraOnlyRef.current,
+          ignoreMicro2DRef.current,
+          ignoreSubtitles2DRef.current,
           latestAfterScan.manualOverrides
         );
         const deadIndices = evals
@@ -1846,6 +2303,47 @@ export function DetectFrameView({
               </span>
             </div>
 
+            <div className="flex flex-col gap-1.5">
+              <div
+                role="group"
+                aria-label="Content type profile"
+                className="grid grid-cols-2 gap-1 rounded-[6px] border p-0.5"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {(
+                  [
+                    { id: "standard_3d", label: "3D / CGI" },
+                    { id: "anime_2d", label: "2D / Anime" },
+                  ] as Array<{ id: ContentProfile; label: string }>
+                ).map((opt) => {
+                  const active = contentProfile === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => selectContentProfile(opt.id)}
+                      className="h-7 rounded-[4px] text-[11px] font-medium transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--bg-active)" : "transparent",
+                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                {contentProfile === "anime_2d"
+                  ? "Focuses on body, head, and cloth motion; filters lip-flap, held cel pans, and glow flicker."
+                  : "Frozen 3D / CGI rules for games, trailers, and live-action footage."}
+              </p>
+            </div>
+
             <div
               role="group"
               aria-label="Detection sensitivity preset"
@@ -1880,6 +2378,42 @@ export function DetectFrameView({
                 );
               })}
             </div>
+
+            {contentProfile === "anime_2d" && (
+              <>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <label htmlFor="det-ignore-micro" className="block text-[12px] font-medium">
+                      Ignore Lip-Flap &amp; Micro-Motion
+                    </label>
+                    <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      Flags mouth-only and tiny blinks; keeps body, close-up face, and idle hair/cloth.
+                    </p>
+                  </div>
+                  <Switch
+                    id="det-ignore-micro"
+                    checked={ignoreMicro2D}
+                    onCheckedChange={setIgnoreMicro2D}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <label htmlFor="det-ignore-sub" className="block text-[12px] font-medium">
+                      Ignore Subtitle Text Band
+                    </label>
+                    <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      Ignores bottom hardsub changes when character pose is still.
+                    </p>
+                  </div>
+                  <Switch
+                    id="det-ignore-sub"
+                    checked={ignoreSubtitles2D}
+                    onCheckedChange={setIgnoreSubtitles2D}
+                  />
+                </div>
+              </>
+            )}
 
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -1965,12 +2499,25 @@ export function DetectFrameView({
                 className="col-span-2 flex items-center justify-between border-t pt-1.5 text-[10px]"
                 style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
               >
-                <span>Temporal Dip (Prev / Curr / Next)</span>
-                <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
-                  {prevEval ? prevEval.raw.residualMotion.toFixed(2) : "--"} -&gt;{" "}
-                  <strong>{activeEval.raw.residualMotion.toFixed(2)}</strong> -&gt;{" "}
-                  {nextEval ? nextEval.raw.residualMotion.toFixed(2) : "--"}
+                <span>
+                  {contentProfile === "anime_2d"
+                    ? "2D Motion Footprint"
+                    : "Temporal Dip (Prev / Curr / Next)"}
                 </span>
+                {contentProfile === "anime_2d" ? (
+                  <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
+                    <strong>{activeEval.raw.activeBlocksSoft ?? 0}</strong> blk (cl{" "}
+                    {activeEval.raw.largestClusterBlocks ?? 0} ·{" "}
+                    {activeEval.raw.clusterSpanW ?? 0}x{activeEval.raw.clusterSpanH ?? 0}) ·{" "}
+                    <strong>{(activeEval.raw.motionPixelPct ?? 0).toFixed(2)}%</strong> px
+                  </span>
+                ) : (
+                  <span className="font-mono-tabular" style={{ color: "var(--text-primary)" }}>
+                    {prevEval ? prevEval.raw.residualMotion.toFixed(2) : "--"} -&gt;{" "}
+                    <strong>{activeEval.raw.residualMotion.toFixed(2)}</strong> -&gt;{" "}
+                    {nextEval ? nextEval.raw.residualMotion.toFixed(2) : "--"}
+                  </span>
+                )}
               </div>
             </div>
           )}

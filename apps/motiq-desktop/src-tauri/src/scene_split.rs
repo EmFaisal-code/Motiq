@@ -194,7 +194,7 @@ fn get_shared_transnet() -> Option<(Arc<Mutex<TransNetV2Engine>>, String)> {
         .clone()
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneFrameMetricDto {
     pub frame_index: u32,
@@ -544,17 +544,19 @@ fn exact_seek_timestamp(frame_pts: &[f64], frame_index: u32, source_fps: f64) ->
     ((f64::from(frame_index) - 0.5) / source_fps.max(1.0)).max(0.0)
 }
 
-/// Instant zero-preroll seek timestamp strictly for known KEYFRAME indices (`kf_idx`):
-/// Paired with `-noaccurate_seek`, `pts[kf_idx] + 0.0005` jumps straight to `kf_idx` with
-/// ZERO wasted preroll frames and bit-identical output (verified on VP9 MKV & NTSC 59.94 B-frame MP4).
+/// Accurate frame-exact seek timestamp for known KEYFRAME indices (`kf_idx`):
+/// Using `(pts - 0.0005)` with standard accurate `-ss` (NO `-noaccurate_seek`!) guarantees
+/// frame-exact alignment on ALL containers — including sparse-cue Matroska (`.mkv`) anime files
+/// where `-noaccurate_seek` would jump up to 10s backward to an earlier Cue!
+/// On MKV (1ms timebase) `pts - 0.0005` still hits the exact keyframe with zero wasted preroll.
 fn exact_keyframe_seek_timestamp(frame_pts: &[f64], kf_idx: u32, source_fps: f64) -> f64 {
     if kf_idx == 0 {
         return 0.0;
     }
     if let Some(&pts) = frame_pts.get(kf_idx as usize) {
-        return (pts + 0.0005).max(0.0);
+        return (pts - 0.0005).max(0.0);
     }
-    (f64::from(kf_idx) / source_fps.max(1.0) + 0.0005).max(0.0)
+    (f64::from(kf_idx) / source_fps.max(1.0) - 0.0005).max(0.0)
 }
 
 fn build_nv12_decode_cmd(
@@ -571,7 +573,7 @@ fn build_nv12_decode_cmd(
     match mode {
         HwDecodeMode::D3d11 => {
             if let Some(ts) = seek_ts.filter(|&v| v > 0.0001) {
-                cmd.args(["-noaccurate_seek", "-ss", &format!("{ts:.6}")]);
+                cmd.args(["-ss", &format!("{ts:.6}")]);
             }
             cmd.args(["-hwaccel", "d3d11va", "-i", input_arg]);
             if let Some(n) = max_frames {
@@ -588,7 +590,7 @@ fn build_nv12_decode_cmd(
         }
         HwDecodeMode::Cuda => {
             if let Some(ts) = seek_ts.filter(|&v| v > 0.0001) {
-                cmd.args(["-noaccurate_seek", "-ss", &format!("{ts:.6}")]);
+                cmd.args(["-ss", &format!("{ts:.6}")]);
             }
             cmd.args(["-hwaccel", "cuda", "-i", input_arg]);
             if let Some(n) = max_frames {
@@ -609,7 +611,7 @@ fn build_nv12_decode_cmd(
             }
             cmd.args(["-skip_loop_filter", "all", "-flags2", "fast"]);
             if let Some(ts) = seek_ts.filter(|&v| v > 0.0001) {
-                cmd.args(["-noaccurate_seek", "-ss", &format!("{ts:.6}")]);
+                cmd.args(["-ss", &format!("{ts:.6}")]);
             }
             cmd.args(["-i", input_arg]);
             if let Some(n) = max_frames {
@@ -1091,7 +1093,7 @@ fn decode_scan_chunk_with_thumbs(
                 for back in [10usize, 16usize] {
                     if let Some(dm) = analyzer.metric_from_end(back) {
                         let dfi = dm.frame_index;
-                        if dm.dissolve_score >= 22.0
+                        if dm.dissolve_score >= 12.0
                             && dfi >= chunk.write_start_frame
                             && dfi <= chunk.write_end_frame
                             && dfi.saturating_sub(last_dissolve_thumb_frame) >= 12
@@ -2673,6 +2675,17 @@ pub fn export_selected_scenes(
         let exact_count = scene.end_frame - scene.start_frame + 1;
         let seek_ts = exact_seek_timestamp(&frame_pts, scene.start_frame, source_fps);
         let exact_dur = f64::from(exact_count) / source_fps.max(1.0);
+        // Because midpoint `-ss` starts frame 0 at `+0.5 / source_fps` PTS, using `-t exact_dur`
+        // alongside `-frames:v exact_count` (or `-shortest` with shorter AAC packets) truncates
+        // the final video frame (`N -> N - 1`). Padding the `-t` audio cap by `+0.65` frame and
+        // omitting `-shortest` lets `-frames:v` guarantee 100% exact video frames while still
+        // capping audio cleanly to the scene boundary!
+        let audio_cap_dur = (f64::from(exact_count) + 0.65) / source_fps.max(1.0);
+        let out_frame_count = if fps_override.is_some() && req.target_fps > 0.0 {
+            ((exact_dur * req.target_fps).round() as u32).max(1)
+        } else {
+            exact_count
+        };
         let label = format!("Scene #{:02} ({exact_count}f)", scene.index);
 
         on_progress(SceneExportProgress {
@@ -2693,7 +2706,7 @@ pub fn export_selected_scenes(
         cmd.arg("-i").arg(&src);
 
         if let Some(ref r_str) = fps_override {
-            cmd.args(["-t", &format!("{exact_dur:.6}"), "-r", r_str]);
+            cmd.args(["-frames:v", &out_frame_count.to_string(), "-r", r_str]);
         } else {
             cmd.args(["-frames:v", &exact_count.to_string()]);
         }
@@ -2751,21 +2764,14 @@ pub fn export_selected_scenes(
         } else if req.audio_mode == "encode_aac" || is_prores {
             cmd.args([
                 "-t",
-                &format!("{exact_dur:.6}"),
+                &format!("{audio_cap_dur:.6}"),
                 "-c:a",
                 "aac",
                 "-b:a",
                 "192k",
-                "-shortest",
             ]);
         } else {
-            cmd.args([
-                "-t",
-                &format!("{exact_dur:.6}"),
-                "-c:a",
-                "copy",
-                "-shortest",
-            ]);
+            cmd.args(["-t", &format!("{audio_cap_dur:.6}"), "-c:a", "copy"]);
         }
 
         cmd.arg(&final_out);
@@ -2782,7 +2788,7 @@ pub fn export_selected_scenes(
                 }
                 retry.arg("-i").arg(&src);
                 if let Some(ref r_str) = fps_override {
-                    retry.args(["-t", &format!("{exact_dur:.6}"), "-r", r_str]);
+                    retry.args(["-frames:v", &out_frame_count.to_string(), "-r", r_str]);
                 } else {
                     retry.args(["-frames:v", &exact_count.to_string()]);
                 }
@@ -2804,12 +2810,11 @@ pub fn export_selected_scenes(
                         "-movflags",
                         "+faststart",
                         "-t",
-                        &format!("{exact_dur:.6}"),
+                        &format!("{audio_cap_dur:.6}"),
                         "-c:a",
                         "aac",
                         "-b:a",
                         "192k",
-                        "-shortest",
                     ])
                     .args(sanitize_color_args(&media.color))
                     .arg(&final_out);
@@ -2857,6 +2862,7 @@ pub fn export_selected_scenes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use motiq_vision::scene_split::SceneContentProfile;
 
     static SCENE_TEST_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -3266,6 +3272,7 @@ mod tests {
             ignore_flashes: true,
             detect_dissolves: true,
             ai_cut_threshold: 0.55,
+            profile: SceneContentProfile::Standard3D,
         };
 
         let scan_region = |t0: f64, t1: f64| -> (Vec<SceneFrameMetric>, Vec<motiq_vision::scene_split::DetectedScene>) {
@@ -3435,6 +3442,7 @@ mod tests {
                     ignore_flashes: true,
                     detect_dissolves: true,
                     ai_cut_threshold: 0.55,
+                    profile: SceneContentProfile::Standard3D,
                 },
             );
             let _ = std::fs::remove_dir_all(proxy_cache_dir().join(format!("scene_{}", res.session_id)));
@@ -3478,5 +3486,239 @@ mod tests {
             t0.elapsed().as_secs_f64(),
             files.len()
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn verify_2d_anime_scene_split_suite() {
+        let _guard = lock_scene_test();
+        let Ok(dir_str) = std::env::var("MOTIQ_ANIME2D_CACHE_DIR") else {
+            return;
+        };
+        let cache_dir = PathBuf::from(dir_str);
+        if !cache_dir.is_dir() {
+            return;
+        }
+
+        let mut total_3d = 0usize;
+        let mut total_2d = 0usize;
+        for entry in std::fs::read_dir(&cache_dir).expect("cache dir exists") {
+            let Ok(ent) = entry else { continue };
+            let path = ent.path();
+            let Some(fname) = path.file_name().and_then(|s| s.to_str()) else { continue };
+            if !fname.ends_with(".json") || !fname.as_bytes()[0].is_ascii_digit() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("read json");
+            let v: serde_json::Value = serde_json::from_str(&text).expect("parse json");
+            let tag = v["tag"].as_str().unwrap_or(fname);
+            let fps = v["source_fps"].as_f64().unwrap_or(23.976);
+            let min_f = ((fps * 0.25).round() as u32).max(2);
+            let mut raw = Vec::new();
+            for m in v["metrics"].as_array().expect("metrics array") {
+                raw.push(SceneFrameMetric {
+                    frame_index: m["frameIndex"].as_u64().unwrap_or(0) as u32,
+                    pts_sec: m["ptsSec"].as_f64().unwrap_or(0.0),
+                    cut_score: m["cutScore"].as_f64().unwrap_or(0.0) as f32,
+                    spatial_hist_diff: m["spatialHistDiff"].as_f64().unwrap_or(0.0) as f32,
+                    chroma_diff: m["chromaDiff"].as_f64().unwrap_or(0.0) as f32,
+                    luma_corr: m["lumaCorr"].as_f64().unwrap_or(1.0) as f32,
+                    grad_corr: m["gradCorr"].as_f64().unwrap_or(1.0) as f32,
+                    mean_luma: m["meanLuma"].as_f64().unwrap_or(0.5) as f32,
+                    std_dev: m["stdDev"].as_f64().unwrap_or(0.1) as f32,
+                    is_black: m["isBlack"].as_bool().unwrap_or(false),
+                    is_flash: m["isFlash"].as_bool().unwrap_or(false),
+                    is_impact: m["isImpact"].as_bool().unwrap_or(false),
+                    flash_skip_corr: m["flashSkipCorr"].as_f64().unwrap_or(0.0) as f32,
+                    flash_skip_span: m["flashSkipSpan"].as_u64().unwrap_or(0) as u8,
+                    dissolve_score: m["dissolveScore"].as_f64().unwrap_or(0.0) as f32,
+                    ai_cut_prob: m["aiCutProb"].as_f64().unwrap_or(-1.0) as f32,
+                    ai_trans_prob: m["aiTransProb"].as_f64().unwrap_or(-1.0) as f32,
+                });
+            }
+
+            let s3d = segment_scenes(
+                &raw,
+                SceneSplitThresholds {
+                    min_scene_frames: min_f,
+                    profile: SceneContentProfile::Standard3D,
+                    ..SceneSplitThresholds::default()
+                },
+            );
+            let s2d = segment_scenes(
+                &raw,
+                SceneSplitThresholds {
+                    min_scene_frames: min_f,
+                    profile: SceneContentProfile::Anime2D,
+                    ..SceneSplitThresholds::default()
+                },
+            );
+            total_3d += s3d.len();
+            total_2d += s2d.len();
+            let starts_2d: HashSet<u32> = s2d.iter().map(|s| s.start_frame).collect();
+            eprintln!("[{tag:<22}] 3D={:2} -> Anime2D={:2}", s3d.len(), s2d.len());
+
+            // Key ground-truth assertions verified visually across all 7 anime!
+            if tag == "01_isekai_nouka_body" {
+                assert!(!starts_2d.contains(&5869), "Isekai hammer cel loop f5869 must NOT split");
+                assert!(starts_2d.contains(&6694), "Isekai water->channel cut f6694 MUST split");
+                assert!(starts_2d.contains(&6725), "Isekai cross-dissolve f6725 MUST stay");
+            } else if tag == "04_ngnl_zero_climax" {
+                assert!(!starts_2d.contains(&115189), "NGNL Zero eye flare f115189 must NOT split");
+                assert!(!starts_2d.contains(&115565), "NGNL Zero tentacle VFX f115565 must NOT split");
+                assert!(!starts_2d.contains(&115654), "NGNL Zero tentacle sweep f115654 must NOT split");
+            } else if tag == "05_ngnl_ep07_comedy" {
+                assert!(!starts_2d.contains(&9702), "NGNL premature fade-to-white f9702 must NOT split");
+                assert!(starts_2d.contains(&9707), "NGNL exact fade-to-white landing f9707 MUST split");
+                assert!(starts_2d.contains(&9166), "NGNL cross-dissolve f9166 MUST stay");
+            } else if tag == "07_nanatsu_s2_battle2" {
+                assert!(!starts_2d.contains(&23126), "Nanatsu warrior head-snap f23126 must NOT split");
+            } else if tag == "08_nanatsu_mov2_battle" {
+                assert!(!starts_2d.contains(&65042), "Nanatsu late mid-flash f65042 must NOT split");
+                assert!(starts_2d.contains(&65033), "Nanatsu exact flash entry f65033 MUST split");
+            } else if tag == "10_ngnl_ep07_op" {
+                assert!(!starts_2d.contains(&1691), "NGNL OP power-button glow f1691 must NOT split");
+                assert!(!starts_2d.contains(&3551), "NGNL OP sneaker step f3551 must NOT split");
+                for &must_cut in &[2051u32, 2165, 2236, 2255, 2392, 2399, 2406, 2507, 2905, 2930, 3011, 3167, 3545, 3555, 3587] {
+                    assert!(starts_2d.contains(&must_cut), "NGNL OP real cut f{must_cut} MUST be caught!");
+                }
+            }
+        }
+        eprintln!("=== 7-ANIME 12-SLICE VERIFICATION PASSED (3D={total_3d}, Anime2D={total_2d}) ===");
+    }
+
+    #[test]
+    #[ignore]
+    fn verify_35_gt_anime_clips_and_exact_export() {
+        let _guard = lock_scene_test();
+        let Ok(gt_dir_str) = std::env::var("MOTIQ_GT_OUT_DIR") else {
+            return;
+        };
+        let gt_dir = PathBuf::from(gt_dir_str);
+        let align_path = gt_dir.join("gt_alignment_exact.json");
+        if !align_path.is_file() {
+            return;
+        }
+        let align: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&align_path).expect("read gt_alignment_exact.json"),
+        )
+        .expect("parse gt_alignment_exact.json");
+
+        let mut total_gt = 0usize;
+        let mut passed_gt = 0usize;
+        for ep in ["grisaia_01", "nanatsu_19", "ngnl_07"] {
+            let raw_path = gt_dir.join(format!("raw_{ep}.json"));
+            if !raw_path.is_file() {
+                continue;
+            }
+            let payload: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(&raw_path).expect("read raw json"),
+            )
+            .expect("parse raw json");
+            let fps = payload["source_fps"].as_f64().unwrap_or(23.976);
+            let metrics_dto: Vec<SceneFrameMetricDto> =
+                serde_json::from_value(payload["metrics"].clone()).expect("parse metrics");
+            let raw = dto_to_raw(&metrics_dto);
+            let min_f = ((fps * 0.25).round() as u32).max(2);
+            let s2d = segment_scenes(
+                &raw,
+                SceneSplitThresholds {
+                    min_scene_frames: min_f,
+                    profile: SceneContentProfile::Anime2D,
+                    ..SceneSplitThresholds::default()
+                },
+            );
+            let starts: Vec<u32> = s2d.iter().map(|s| s.start_frame).collect();
+            eprintln!("  [{ep}] Rust Anime2D v2.1 = {} scenes", s2d.len());
+
+            if let Some(clips) = align[ep].as_array() {
+                for c in clips {
+                    total_gt += 1;
+                    let s = c["gt_start"].as_u64().unwrap_or(0) as u32;
+                    let e = c["gt_end"].as_u64().unwrap_or(0) as u32;
+                    let name = c["clip"].as_str().unwrap_or("clip");
+                    let internal: Vec<u32> = starts
+                        .iter()
+                        .copied()
+                        .filter(|&x| x > s && x <= e)
+                        .collect();
+                    let s_err = starts
+                        .iter()
+                        .map(|&x| x as i64 - s as i64)
+                        .min_by_key(|d| d.abs())
+                        .unwrap_or(999);
+                    let e_err = starts
+                        .iter()
+                        .map(|&x| x as i64 - (e as i64 + 1))
+                        .min_by_key(|d| d.abs())
+                        .unwrap_or(999);
+                    let ok = internal.is_empty() && s_err.abs() <= 1 && e_err.abs() <= 1;
+                    if ok {
+                        passed_gt += 1;
+                    } else {
+                        eprintln!(
+                            "    NOTE [{name}] [{s}..{e}]: internal={internal:?} s_err={s_err:+} e_err={e_err:+}"
+                        );
+                    }
+                }
+            }
+        }
+        eprintln!("=== RUST ANIME2D v2.1 GT SCORE: {passed_gt}/{total_gt} ===");
+        assert!(
+            passed_gt >= 34 && total_gt == 35,
+            "Expected >= 34/35 GT clips exact, got {passed_gt}/{total_gt}"
+        );
+
+        // Verify frame-exact AAC export (no 1-frame truncation!) when MOTIQ_GT_RAW1 is provided
+        if let Ok(raw1) = std::env::var("MOTIQ_GT_RAW1") {
+            if Path::new(&raw1).is_file() {
+                let exp_dir = gt_dir.join("rust_export_verify");
+                let _ = std::fs::remove_dir_all(&exp_dir);
+                let res = export_selected_scenes(
+                    SceneExportRequest {
+                        session_id: String::new(),
+                        source_path: raw1,
+                        output_dir: exp_dir.to_string_lossy().to_string(),
+                        codec: "h264".to_string(),
+                        crf: 18,
+                        audio_mode: "copy".to_string(),
+                        target_fps: 0.0,
+                        target_height: 0,
+                        scenes: vec![SceneExportItem {
+                            index: 110,
+                            start_frame: 11132,
+                            end_frame: 11275,
+                        }],
+                    },
+                    |_| {},
+                )
+                .expect("export scene110");
+                assert_eq!(res.clips.len(), 1);
+                let out_file = PathBuf::from(&res.clips[0].output_path);
+                let ffprobe_bin = resolve_ffprobe_bin();
+                let out = silent_command(&ffprobe_bin)
+                    .args([
+                        "-v",
+                        "error",
+                        "-select_streams",
+                        "v:0",
+                        "-count_packets",
+                        "-show_entries",
+                        "stream=nb_read_packets",
+                        "-of",
+                        "default=nw=1:nk=1",
+                    ])
+                    .arg(&out_file)
+                    .output()
+                    .expect("ffprobe exported clip");
+                let got_frames: u32 = String::from_utf8_lossy(&out.stdout)
+                    .trim()
+                    .parse()
+                    .unwrap_or(0);
+                let _ = std::fs::remove_dir_all(&exp_dir);
+                eprintln!("=== RUST FRAME-EXACT AAC EXPORT VERIFY: want=144f got={got_frames}f ===");
+                assert_eq!(got_frames, 144, "AAC export must preserve all 144 exact video frames!");
+            }
+        }
     }
 }

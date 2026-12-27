@@ -546,6 +546,8 @@ export interface DetectExportDefaults {
   outputDir?: string;
 }
 
+export type ContentProfile = "standard_3d" | "anime_2d";
+
 export interface DetectClipHandoff {
   id: string;
   label: string;
@@ -553,6 +555,7 @@ export interface DetectClipHandoff {
   startSec: number | null;
   endSec: number | null;
   exactFrames?: number | null;
+  contentProfile?: ContentProfile;
   exportDefaults?: DetectExportDefaults;
 }
 
@@ -589,6 +592,14 @@ export interface DetectFrameEntry {
   anchorResidual: number;
   minBlockZncc: number;
   isFlatFrame: boolean;
+  activeBlocksSoft?: number;
+  activeBlocksStrong?: number;
+  largestClusterBlocks?: number;
+  strongClusterBlocks?: number;
+  clusterSpanW?: number;
+  clusterSpanH?: number;
+  motionPixelPct?: number;
+  subtitleBandRatio?: number;
   hotBlocks: DetectHotBlock[];
 }
 
