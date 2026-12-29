@@ -78,4 +78,14 @@ Created by **Em Faisal**
 
 ## License
 
-Source code is provided for personal and educational use. Bundled third-party components (`FFmpeg`, `libmpv`, `ncnn`, `ONNX Runtime`, and AI model weights) remain subject to their respective licenses.
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**.
+You may use, study, modify, and redistribute this software under the terms of
+the license. If you distribute a modified version or a work covered by the
+GPL, you must comply with its source-code, notice, and same-license
+requirements.
+
+See [LICENSE](./LICENSE) for the complete license text.
+
+Copyright (C) 2026 Em Faisal (EmEF), for the original portions of this project.
+
+Bundled third-party components (`FFmpeg`, `libmpv`, `ncnn`, `ONNX Runtime`, and AI model weights) remain subject to their respective licenses.

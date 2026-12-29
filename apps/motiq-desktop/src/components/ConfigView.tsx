@@ -869,6 +869,12 @@ export function ConfigView({
                     "Aplikasi Rust + Vulkan untuk AI Frame Interpolation, Clip Cutter, Scene Split & Detect Frame."
                   )}
                 </p>
+                <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {tx(
+                    "Licensed under GNU GPL-3.0 · Copyright (C) 2026 Em Faisal (EmEF).",
+                    "Berlisensi GNU GPL-3.0 · Hak Cipta (C) 2026 Em Faisal (EmEF)."
+                  )}
+                </p>
               </div>
             </div>
           </div>

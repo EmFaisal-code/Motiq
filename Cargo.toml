@@ -15,7 +15,7 @@ members = [
 version = "1.3.3"
 edition = "2024"
 rust-version = "1.92"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-only"
 authors = ["Em Faisal"]
 repository = "https://github.com/EmFaisal-code/Motiq"
 
