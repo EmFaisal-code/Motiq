@@ -260,6 +260,42 @@ fn temp_video_path(final_output: &Path) -> PathBuf {
     resolve_unique_output_path(&base_path, false)
 }
 
+/// Estimates total output frames when stopping cleanly on the final source frame
+/// (no repeated tail deadframes).
+fn estimate_output_frames(input_frames: u64, step: f64) -> u64 {
+    if input_frames <= 1 || !step.is_finite() || step <= 0.0 {
+        return input_frames;
+    }
+    if step < 1.0 {
+        (((input_frames - 1) as f64) / step - 1e-6).ceil().max(0.0) as u64 + 1
+    } else {
+        ((input_frames as f64) / step).round().max(1.0) as u64
+    }
+}
+
+/// Decides whether to emit the single final source anchor frame at EOF.
+/// Prevents duplicating the last frame `target_fps / source_fps` times (which creates a
+/// long trailing freeze in NLE/slow-mo workflows) and avoids double-emitting it when the
+/// last pair already passthrough-emitted `curr`.
+fn should_emit_final_anchor(
+    out_k: u64,
+    anchor_idx: u64,
+    step: f64,
+    last_emitted_src_idx: Option<u64>,
+) -> bool {
+    if out_k == 0 {
+        return true;
+    }
+    if last_emitted_src_idx == Some(anchor_idx) {
+        return false;
+    }
+    if step < 1.0 {
+        true
+    } else {
+        (out_k as f64) * step <= (anchor_idx as f64) + 1e-6
+    }
+}
+
 /// Resolves automatic optical flow scale when `config_flow_scale <= 0.0` (Auto),
 /// balancing smooth optical flow precision with GPU throughput.
 pub fn resolve_flow_scale(config_flow_scale: f32, width: u32, height: u32) -> f32 {
@@ -1247,7 +1283,7 @@ where
     let out_frame_us = 1_000_000.0 / dst_fps;
     let total_frames_est = media
         .estimated_frames
-        .map(|n| ((n as f64) / step).round() as u64);
+        .map(|n| estimate_output_frames(n, step));
 
     let first_frame = match decode_rx.recv() {
         Ok(f) => f,
@@ -1277,6 +1313,7 @@ where
     let mut anchor_idx: u64 = resume_boundary_frame;
     let mut last_idx: u64 = resume_boundary_frame;
     let mut held_dups: u8 = 0;
+    let mut last_emitted_src_idx: Option<u64> = None;
 
     let mut out_k: u64 = resume_start_out_k;
     let mut current_chunk_idx: u64 = resume_chunk_idx;
@@ -1760,6 +1797,7 @@ where
 
             if alpha < 1e-4 || is_dup {
                 passthrough_frames += 1;
+                last_emitted_src_idx = Some(anchor_idx);
                 let f = Arc::clone(&anchor);
                 if pair_tx_opt.is_some() {
                     pair_items.push(PairFrameTask::Ready { seq, frame: f });
@@ -1768,6 +1806,7 @@ where
                 }
             } else if alpha > 1.0 - 1e-4 {
                 passthrough_frames += 1;
+                last_emitted_src_idx = Some(curr_idx);
                 let f = Arc::clone(&curr);
                 if pair_tx_opt.is_some() {
                     pair_items.push(PairFrameTask::Ready { seq, frame: f });
@@ -1778,12 +1817,15 @@ where
                 let f = match config.scene_detect.action {
                     SceneCutAction::Hold => {
                         if alpha < 0.5 {
+                            last_emitted_src_idx = Some(anchor_idx);
                             Arc::clone(&anchor)
                         } else {
+                            last_emitted_src_idx = Some(curr_idx);
                             Arc::clone(&curr)
                         }
                     }
                     SceneCutAction::Blend => {
+                        last_emitted_src_idx = None;
                         let mut out_frame = pool.acquire(seq, pts_us);
                         blend_frames(&anchor, &curr, alpha as f32, &mut out_frame);
                         Arc::new(out_frame)
@@ -1796,12 +1838,14 @@ where
                     break;
                 }
             } else if pair_tx_opt.is_some() {
+                last_emitted_src_idx = None;
                 pair_items.push(PairFrameTask::Interpolate {
                     seq,
                     alpha: alpha as f32,
                     pts_us,
                 });
             } else if let Some(ort_eng) = &mut onnx_engine_opt {
+                last_emitted_src_idx = None;
                 let mut out_frame = pool.acquire(seq, pts_us);
                 let t0 = Instant::now();
                 if let Err(e) = ort_eng.interpolate(&anchor, &curr, alpha as f32, &mut out_frame) {
@@ -1942,16 +1986,17 @@ where
 
     let total_input_frames = last_idx + 1;
     if pipeline_err.is_none() && !is_cancelled() {
-        let target_total = ((total_input_frames as f64) / step).round() as u64;
         let mut tail_items: Vec<PairFrameTask> = Vec::new();
-        while out_k < target_total {
+        // Emit the final source frame at most once so interpolated exports end cleanly
+        // on the last moving frame instead of repeating it `dst_fps / src_fps` times.
+        if should_emit_final_anchor(out_k, anchor_idx, step, last_emitted_src_idx) {
             passthrough_frames += 1;
             let seq = out_k;
             let f = Arc::clone(&anchor);
             if pair_tx_opt.is_some() {
                 tail_items.push(PairFrameTask::Ready { seq, frame: f });
-            } else if ordered_tx.send(EncoderItem::Frame { seq, frame: f }).is_err() {
-                break;
+            } else {
+                let _ = ordered_tx.send(EncoderItem::Frame { seq, frame: f });
             }
             out_k += 1;
         }
@@ -2160,6 +2205,8 @@ where
                 config.slow_motion_factor
             ),
         );
+        let rendered_video_dur_sec =
+            (output_frames > 0 && dst_fps > 0.0).then(|| output_frames as f64 / dst_fps);
         if let Err(err) = remux_with_source_tracks(
             &opts.ffmpeg_bin,
             &encode_target,
@@ -2170,6 +2217,7 @@ where
             config.audio_mode,
             config.keep_subtitles,
             config.slow_motion_factor,
+            rendered_video_dur_sec,
         ) {
             emit_log(
                 PipelineLogLevel::Error,
@@ -2334,5 +2382,37 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exact_end_frame_eliminates_trailing_deadframe_padding() {
+        // 30 -> 480 fps (16x) on 90 frames: 89 pairs * 16 + 1 exact final frame = 1425 (was 1440 with 16 frozen copies)
+        let step_16x = 30.0 / 480.0;
+        assert_eq!(estimate_output_frames(90, step_16x), 1425);
+        assert!(should_emit_final_anchor(1424, 89, step_16x, None));
+
+        // 24 -> 60 fps (2.5x) on 10 frames: 23 loop frames + 1 exact final frame = 24
+        let step_25x = 24.0 / 60.0;
+        assert_eq!(estimate_output_frames(10, step_25x), 24);
+        assert!(should_emit_final_anchor(23, 9, step_25x, None));
+
+        // Fractional dedup FPS (810/29 -> 480) on 27 frames: 447 loop frames + 1 = 448 (was 464 with 17 frozen copies)
+        let step_frac = (810.0 / 29.0) / 480.0;
+        assert_eq!(estimate_output_frames(27, step_frac), 448);
+        assert!(should_emit_final_anchor(447, 26, step_frac, None));
+
+        // If the final pair already emitted `curr` (alpha > 1 - 1e-4 or SceneCutAction::Hold), emit 0 extra copies
+        assert!(!should_emit_final_anchor(880, 54, step_16x, Some(54)));
+
+        // Single-frame video always emits its 1 frame
+        assert_eq!(estimate_output_frames(1, step_16x), 1);
+        assert!(should_emit_final_anchor(0, 0, step_16x, None));
+
+        // 1:1 (60 -> 60) keeps exact 10 frames; 2:1 downsampling (60 -> 30) keeps exact 5 / 6 frames
+        assert_eq!(estimate_output_frames(10, 1.0), 10);
+        assert!(should_emit_final_anchor(9, 9, 1.0, Some(8)));
+        assert_eq!(estimate_output_frames(10, 2.0), 5);
+        assert!(!should_emit_final_anchor(5, 9, 2.0, Some(8)));
+        assert!(should_emit_final_anchor(5, 10, 2.0, Some(8)));
     }
 }

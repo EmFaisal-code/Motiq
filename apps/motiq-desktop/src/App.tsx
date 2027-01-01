@@ -287,7 +287,7 @@ export function App() {
   const [logJobFilter, setLogJobFilter] = useState("all");
 
   // App Version & GitHub Releases Update Checker
-  const [appVersion, setAppVersion] = useState<string>("1.3.3");
+  const [appVersion, setAppVersion] = useState<string>("1.3.4");
   const [autoCheckUpdates, setAutoCheckUpdates] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("motiq.autoCheckUpdates") !== "false";

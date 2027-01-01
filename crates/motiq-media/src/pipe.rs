@@ -768,6 +768,7 @@ pub fn remux_with_source_tracks(
     audio_mode: AudioMode,
     keep_subtitles: bool,
     slow_motion_factor: f32,
+    max_source_duration_sec: Option<f64>,
 ) -> Result<(), MediaError> {
     if let Some(parent) = final_output.parent() {
         if !parent.as_os_str().is_empty() {
@@ -792,6 +793,12 @@ pub fn remux_with_source_tracks(
     cmd.arg("-i").arg(rendered_video);
 
     if want_audio || want_subs {
+        // Clamp source audio/subtitles to the exact rendered video duration so trailing
+        // audio padding never freezes the last video frame, while keeping video untouched
+        // even if audio or subtitles end earlier than the video.
+        if let Some(dur) = max_source_duration_sec.filter(|d| d.is_finite() && *d > 0.0) {
+            cmd.args(["-t", &format!("{dur:.6}")]);
+        }
         cmd.arg("-i").arg(original_source);
         cmd.args(["-map", "0:v:0"]);
         if want_audio {
